@@ -84,6 +84,7 @@ function estimate(state,{actual=false,now=Date.now()}={}){
   const metric={id:cat.id,n,duration,count:0,done:0,court:0,span:0,start:Infinity,end:-Infinity,error:''};
   stats.set(cat.id,metric);
   try{
+   if(original.scheme===''||original.scoreFormat==='')throw Error('Выберите '+[!original.scheme&&'схему',!original.scoreFormat&&'счёт'].filter(Boolean).join(' и ')+'.');
    B.validPlan(cat,n);
    const matches=tasksFor(state,cat,n);
    metric.count=matches.length;

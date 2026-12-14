@@ -19,7 +19,7 @@ function play(state,match,court=1,scores=[[21,15],[21,17]]){
 }
 
 test('the downloadable protocol covers every category in a closed day and keeps historical court and call times',async()=>{
- const s=T.newDay();
+ const s=require('./fixtures.cjs').legacyDay();
  addField(s,0,{planned:2,scheme:'circle'});
  addField(s,1,{planned:2,scheme:'circle'});
  s.entries[0].leagueSource='3/start/MD';
@@ -55,7 +55,7 @@ test('the downloadable protocol covers every category in a closed day and keeps 
 });
 
 test('the protocol preserves Swiss draws, byes and exact standings',()=>{
- const s=T.newDay();s.categories=s.categories.slice(0,1);
+ const s=require('./fixtures.cjs').legacyDay();s.categories=s.categories.slice(0,1);
  addField(s,0,{planned:5,scheme:'swiss',rounds:3,scoreFormat:'two15Draw'});
  T.start(s,started);
  for(let round=1;round<=3;round++){
@@ -73,7 +73,7 @@ test('the protocol preserves Swiss draws, byes and exact standings',()=>{
 });
 
 test('the protocol includes group tables and connections between playoff matches',()=>{
- const s=T.newDay();s.categories=s.categories.slice(0,1);
+ const s=require('./fixtures.cjs').legacyDay();s.categories=s.categories.slice(0,1);
  addField(s,0,{planned:8,scheme:'groups',groupCount:2,playoffs:[{mode:'bronze'}],routes:[1,1,0,0]});
  T.start(s,started);
  while(C.queue(s).length)play(s,C.queue(s)[0]);

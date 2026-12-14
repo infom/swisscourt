@@ -4,7 +4,7 @@ const C=require('../app/core.js'),T=require('../app/tournament.js'),B=require('.
 const A=require('../app/scheduling.js'),{boot}=require('./ui-harness.cjs');
 const win=[[21,15],[21,17]],lose=[[15,21],[17,21]];
 function field(n,scheme='knockout',extra={}){
- const state=T.newDay(new Date('2026-11-21T12:00:00'));state.categories=state.categories.slice(0,1);
+ const state=require('./fixtures.cjs').legacyDay(new Date('2026-11-21T12:00:00'));state.categories=state.categories.slice(0,1);
  Object.assign(state.categories[0],{scheme,planned:n,rounds:6,seeding:'rating',scoreFormat:'classic',bracketMode:'single'},extra);
  state.entries=Array.from({length:n},(_,i)=>({id:'p'+i,category:'md',players:[
   {name:'Имя Тестов'+i,rating:2000-i*10},{name:'Другой Проверкин'+i,rating:1900-i*10}
@@ -529,7 +529,7 @@ test('passive scoreboard has seven court cards, a chess table and the complete s
  assert.equal(board.querySelectorAll('.board-court').length,7);
  assert.equal(board.querySelectorAll('.board-court-pair').length,2);
  assert.equal(board.querySelector('.board-court-division small').text,'Тур 1');
- assert.equal(board.querySelector('.board-division-heading .board-division-counts').text,'1 сыграно5 осталось');
+ assert.equal(board.querySelector('.board-division-heading .board-division-counts').text,'1 сыграно1 играется4 осталось');
  assert.equal(board.querySelectorAll('.chess-table .game-result.playing').length,2);
  assert.deepEqual(board.querySelectorAll('.chess-table .game-result.deciding .block-score').map(el=>el.text).sort(),['18;−19;−22','−18;19;22'].sort());
  assert.equal(board.querySelectorAll('button, [data-action]').length,0);

@@ -7,9 +7,9 @@ function progressLabel(game){
  if(game.pending)return 'Встреча ещё не сыграна';
  return progressOutcome(game)+(game.draw?' · +0,5 очка':'')+' · '+surnames(game.opponentId)+' · '+game.scores.map(score=>score.join(':')).join(', ');
 }
-function resultBlock(game,id){
+function resultBlock(game,id,opponent){
  const label=esc(progressLabel(game)),aria=' title="'+label+'" aria-label="'+label+'"';
- if(game.playing)return '<span class="game-result playing"'+aria+'><b>'+game.court+'</b></span>';
+ if(game.playing)return '<span class="game-result playing"'+aria+'><b>'+game.court+'</b><small>КОРТ</small></span>';
  if(game.pending)return '<span class="game-result pending"'+aria+'></span>';
  if(game.pass)return '<span class="game-result bye"'+aria+'>–</span>';
  if(game.bye)return boardMode?'<span class="game-result bye"'+aria+'>–</span>':'<button class="game-result bye" data-action="bye-details" data-id="'+game.matchId+'" data-entry="'+esc(id)+'"'+aria+'>–</button>';
@@ -18,9 +18,9 @@ function resultBlock(game,id){
   '<span>'+(part.startsWith('−')?'−':'')+'</span><span>'+part.replace('−','')+'</span><span>'+(i<parts.length-1?';':'')+'</span></span>').join('');
  const action=boardMode?'':' data-action="match-details" data-id="'+game.matchId+'" data-entry="'+esc(id)+'"';
  return '<'+tag+' class="game-result '+(game.draw?'draw':game.won?'win':'loss')+(game.deciding?' deciding':'')+'"'+action+aria+
-  '><span class="block-score">'+display+'</span>'+(game.deciding?'<sup aria-hidden="true">3</sup>':'')+'</'+tag+'>';
+  '><span class="block-score games-'+game.scores.length+'">'+display+'</span>'+(boardMode&&opponent?'<small class="opponent-number">'+opponent+'</small>':'')+(game.deciding?'<sup aria-hidden="true">3</sup>':'')+'</'+tag+'>';
 }
-function gameProgress(id,group){
+function gameProgress(id,group,positions){
  const played=C.entryProgress(state,id);
  const matchList=state.matches.filter(m=>(m.a===id||m.b===id)&&(group===undefined||m.group===group));
  const games=matchList.map(m=>m.status==='done'?played.find(g=>g.matchId===m.id):
@@ -28,7 +28,7 @@ function gameProgress(id,group){
  if(group===undefined)games.push(...played.filter(game=>game.bye));
  games.sort((a,b)=>a.round-b.round);
  return '<div class="game-progress" aria-label="Сыграно встреч: '+played.filter(game=>!game.bye).length+'">'+
-  (games.length?games.map(game=>resultBlock(game,id)).join(''):resultBlock({pending:true},id))+'</div>';
+  (games.length?games.map(game=>resultBlock(game,id,positions.get(game.opponentId))).join(''):resultBlock({pending:true},id))+'</div>';
 }
 function progressLegend(drawRules){
  return '<div class="progress-legend" aria-label="Обозначения результатов"><span><i class="game-result win"></i>Победа</span><span><i class="game-result loss"></i>Поражение</span>'+
@@ -69,6 +69,7 @@ function showEntryStats(id,group){
   '</dl><p class="table-note">'+(scheme==='swiss'?(drawRules?swissDrawRankingOrder:swissRankingOrder):scheme==='circle'||group!==undefined?circleRankingOrder:'Места определяются результатами сеток.')+'</p>',cancel);
 }
 function standingsTable(id,isBoard=false,rows=T.standings(state,id),group){
+ const positions=new Map(rows.map((row,index)=>[row.entry.id,index+1]));
  const scheme=T.schemeOf(state,id),swiss=scheme==='swiss';
  const drawRules=C.usesDrawRules(state,id);
  const coefficients=swiss&&(!isBoard||state.categories.length<=2);
@@ -91,7 +92,7 @@ function standingsTable(id,isBoard=false,rows=T.standings(state,id),group){
     '<td class="numeric">'+difference(row.firstTwoDiff)+'</td><td class="numeric">'+difference(row.ballFor-row.ballAgainst)+'</td>'+
     '<td><button class="btn small" data-action="entry-stats" data-id="'+participant+'" '+(group!==undefined?'data-group="'+group+'"':'')+' aria-label="Показатели '+esc(surnames(participant))+'">Подробнее</button></td>';
    return '<tr'+(leader?' class="leader-row"':'')+'><td class="place-col">'+position+'</td><td class="standings-names"><div class="standing-team"><span class="standing-players">'+players+
-    '</span>'+pendingByeMarker(participant)+'</div></td><td class="progress-col">'+gameProgress(participant,group)+'</td>'+points+coeff+details+'</tr>';
+    '</span>'+pendingByeMarker(participant)+'</div></td><td class="progress-col">'+gameProgress(participant,group,positions)+'</td>'+points+coeff+details+'</tr>';
   }).join('')+'</tbody></table></div>';
 }
 function bracketLabel(bracket){
@@ -108,19 +109,20 @@ function chessTable(category,rows,order,label,group){
   matches.get(pair).push(match);
  }
  const header='<tr><th scope="col" class="chess-number">'+(ranked?'Место':'№')+'</th><th scope="col" class="chess-player">'+esc(label)+'</th>'+
-  order.map((id,index)=>'<th scope="col" aria-label="'+esc((index+1)+' · '+surnames(id))+'">'+(index+1)+'</th>').join('')+'<th scope="col">Очки</th></tr>';
+  order.map((id,index)=>'<th scope="col" aria-label="'+esc((index+1)+' · '+surnames(id))+'">'+(index+1)+'</th>').join('')+'<th scope="col">Очки</th>'+(boardMode?'':'<th>И</th><th>В</th>'+(C.usesDrawRules(state,category)?'<th title="Ничьи">Н</th>':'')+'<th>П</th><th>Показатели</th>')+'</tr>';
  return '<table class="chess-table'+(ranked?' chess-ranked':'')+'" aria-label="'+esc('Шахматка · '+label)+'"><thead>'+header+'</thead><tbody>'+order.map((id,index)=>{
   const row=rankings.get(id),leader=row?.place===1&&row.points>0;
   const position=ranked?(row.place+(row.tied?'=':'')):index+1;
-  const cells=order.map(opponent=>{
+  const cells=order.map((opponent,column)=>{
    if(opponent===id)return '<td class="chess-self" aria-label="Своя пара">–</td>';
    const games=matches.get([id,opponent].sort().join('/'))||[];
    return '<td><div class="chess-games">'+games.map(match=>resultBlock(match.status==='done'?(progresses.get(id).get(match.id)||{pending:true}):
-    match.status==='playing'?{playing:true,court:match.court}:{pending:true},id)).join('')+'</div></td>';
+    match.status==='playing'?{playing:true,court:match.court}:{pending:true},id,column+1)).join('')+'</div></td>';
   }).join('');
   return '<tr><td class="chess-number">'+position+'</td><th scope="row" class="chess-player">'+
    (leader?'<span class="chess-leader" aria-label="Первое место">'+icon('crown')+'</span>':'')+'<span class="team-names">'+pairNames(id)+'</span></th>'+cells+
-   '<td class="points-col"><strong>'+coefficient(row?.points)+'</strong></td></tr>';
+   '<td class="points-col"><strong>'+coefficient(row?.points)+'</strong></td>'+(boardMode?'':'<td>'+row.played+'</td><td>'+row.wins+'</td>'+(C.usesDrawRules(state,category)?'<td>'+row.draws+'</td>':'')+
+    '<td>'+row.losses+'</td><td><button class="btn small" data-action="entry-stats" data-id="'+id+'" '+(group===undefined?'':'data-group="'+group+'"')+'>Подробнее</button></td>')+'</tr>';
  }).join('')+'</tbody></table>';
 }
 function slotLabel(context,ref){
@@ -204,7 +206,7 @@ function groupTables(id,isBoard){
    return slots.length?slots.join(', ')+' → '+(cat(id).playoffs.length>1?bracketLabel(context.brackets[i]).toLowerCase():'плей-офф'):'';
   }).filter(Boolean);
   const name='Группа '+B.groupNumber(index);
-  return '<section>'+(isBoard?chessTable(id,group,context.groups[index],name,index):'<h3>'+name+'</h3>'+standingsTable(id,false,group,index))+
+  return '<section>'+chessTable(id,group,context.groups[index],name,index)+
    (places.length?'<p class="group-route">'+esc(places.join(' · '))+'</p>':'')+'</section>';
  }).join('')+'</div>';
 }
@@ -227,15 +229,15 @@ function stageSummary(id){
 }
 function divisionContent(id,isBoard){
  if(isBoard&&!state.started)return '<div class="board-preparing">Составы готовятся</div>';
- if(isBoard&&T.schemeOf(state,id)==='circle'&&!state.closed){
+ if(state.started&&T.schemeOf(state,id)==='circle'&&(!isBoard||!state.closed)){
   const rows=T.standings(state,id);
   return chessTable(id,rows,rows.map(row=>row.entry.id),'Круговая');
  }
  if(!state.started||!T.isBracket(state,id))return standingsTable(id,isBoard);
  const scheme=T.schemeOf(state,id),status=T.roundStatus(state,id);
- if(status.complete)return standingsTable(id,isBoard);
+ if(status.complete)return !isBoard&&scheme==='groups'?groupTables(id,false)+standingsTable(id,false):standingsTable(id,isBoard);
  const context=T.bracketContext(state,id);
- const groups=scheme==='groups'&&context.leads.some(lead=>!lead);
+ const groups=scheme==='groups'&&(!isBoard||context.leads.some(lead=>!lead));
  return '<div class="division-content">'+(groups?groupTables(id,isBoard):'')+
   (groups&&!context.leads.some(Boolean)?'':bracketView(id,!isBoard))+'</div>';
 }
@@ -243,11 +245,10 @@ function standings(){
  const id=selectedCategory,scheme=T.schemeOf(state,id);
  const drawRules=C.usesDrawRules(state,id);
  return heading('Турнирные таблицы','Положение и показатели по завершённым встречам.',
- (mode==='real'&&state.closed?'<button class="btn" data-action="export-protocol">'+icon('download')+'Скачать протокол тура</button>':'')+
- (mode==='real'&&state.closed&&editorReady?'<button class="btn primary" data-action="send-league-results">Передать в Клубную лигу 8Я</button>':''))+
+ progressLegend(drawRules))+
  '<div class="tabs">'+categoryFilters(id,'category',false)+'</div><section class="panel"><div class="panel-heading">'+badge(id)+
  '<strong>'+esc(stageSummary(id))+'</strong>'+
  (state.started&&T.isBracket(state,id)?'<button class="btn small" data-action="full-bracket" data-id="'+id+'">Полная сетка</button>':'')+
- '</div>'+divisionContent(id,false)+progressLegend(drawRules)+'</section><p class="table-note">'+
+ counts(categoryProgress(id))+'</div>'+divisionContent(id,false)+'</section><p class="table-note">'+
  (scheme==='swiss'?(drawRules?swissDrawRankingOrder:swissRankingOrder):scheme==='circle'||scheme==='groups'?circleRankingOrder:'Места по результатам сеток.')+'</p>';
 }

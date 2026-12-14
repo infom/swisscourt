@@ -2,12 +2,12 @@ const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const {boot}=require('./ui-harness.cjs');
 const T=require('../app/tournament.js'),D=require('../app/storage.js');
-function day(n=8){const s=T.newDay();s.categories=s.categories.filter(c=>c.id==='md');for(let i=0;i<n;i++)s.entries.push({id:'e'+i,category:'md',players:[0,1].map(j=>({name:'Имя Фамилия'+i+j,rating:1000+i*20+j}))});return s;}
+function day(n=8){const s=require('./fixtures.cjs').legacyDay();s.categories=s.categories.filter(c=>c.id==='md');for(let i=0;i<n;i++)s.entries.push({id:'e'+i,category:'md',players:[0,1].map(j=>({name:'Имя Фамилия'+i+j,rating:1000+i*20+j}))});return s;}
 test('real application starts with empty persisted day and approved court/table design',()=>{
  const ui=boot();assert.equal(ui.run('mode'),'real');assert.equal(ui.run('state.entries.length'),0);assert.equal(ui.run('editorReady'),true);
  assert.ok(ui.storage.has(D.key));assert.ok(ui.html().includes('v'+require('../package.json').version));assert.ok(!ui.html().includes('ЭСКИЗ'));
- ui.run('view="tournament";render()');assert.match(ui.html(),/Резервная копия/);assert.match(ui.html(),/Добавить категорию/);
- assert.match(ui.html(),/Турнир готовится/);assert.doesNotMatch(ui.html(),/href="#standings"/);
+ ui.run('view="tournament";render()');assert.match(ui.html(),/Скачать резервную копию/);assert.match(ui.html(),/Добавить категорию/);
+ assert.match(ui.html(),/Подготовка/);assert.doesNotMatch(ui.html(),/href="#standings"/);
 });
 test('category badges show a short custom label or the division code when the name is empty',()=>{
  const s=day(2);s.categories[0].name='КЛУБ';
@@ -15,7 +15,7 @@ test('category badges show a short custom label or the division code when the na
  assert.match(ui.run('badge("md")'),/>КЛУБ<\/span>/);
  const {parse}=require('node-html-parser'),planner=parse(ui.html());
  assert.equal(planner.querySelectorAll('[data-action="save-plan"]').length,0);
- assert.equal(planner.querySelectorAll('.plan-toolbar [data-action="new-day"], .plan-toolbar [data-action="add-plan-category"]').length,2);
+ assert.equal(planner.querySelectorAll('.plan-menu [data-action="new-day"], .plan-toolbar-edit [data-action="add-plan-category"]').length,2);
  assert.equal(planner.querySelectorAll('.plan-menu [data-action="backup"], .plan-menu #restore-file').length,2);
  ui.change({plan:'name',index:'0'},'');
  ui.run('view="participants";render()');
@@ -174,14 +174,18 @@ test('organizer finishes a tournament and uploads immutable results with a resto
  assert.match(ui.html(),/Турнир завершён/);
  assert.deepEqual(links(),activeLinks);
  ui.run('view="standings";render()');
- assert.match(ui.html(),/Передать в Клубную лигу 8Я/);
+ assert.match(ui.html(),/Передать в Лигу/);
  ui.click({action:'send-league-results'});
  assert.match(ui.node('#dialog').innerHTML,/Ключ подключения/);
  await ui.run('sendLeagueResults('+JSON.stringify(key)+')');
  await ui.run('sendLeagueResults('+JSON.stringify(key)+')');
  assert.deepEqual(uploads[0],uploads[1]);
+ assert.equal(ui.downloads.length,1);
+ assert.deepEqual(JSON.parse(await ui.downloads[0].text()),uploads[0].backup);
+ assert.doesNotMatch(ui.node('#dialog').innerHTML,/<a /);
+ assert.match(ui.html(),/Результаты переданы/);
  assert.equal(ui.storage.get('swisscourt-league-upload-key'),key);
- assert.match(ui.node('#dialog').innerHTML,/Результаты отправлены/);
+ assert.match(ui.node('#dialog').innerHTML,/Результаты переданы/);
  const received=D.decode(JSON.stringify(uploads[0].backup));
  assert.equal(received.closed,true);
  assert.deepEqual(received.matches[0].scores,[[21,19],[21,18]]);
@@ -222,7 +226,7 @@ test('league roster preview and refresh preserve manual entries, remove withdraw
  const initial=D.decode(ui.storage.get(D.key));
  assert.equal(initial.settings.date,item.date);
  assert.equal(initial.settings.level,'СТАРТ');
- assert.equal(initial.settings.restMinutes,5);
+ assert.equal(initial.settings.restMinutes,15);
  assert.equal(initial.entries.length,3);
  const imported=initial.entries[1];
  assert.equal(imported.leagueSource,item.selection);

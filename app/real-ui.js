@@ -103,7 +103,35 @@ function offerRedraw(category){
 function downloadFile(name,content,type){
  const url=URL.createObjectURL(new Blob([content],{type})),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),10000);
 }
-function backup(){downloadFile('SwissCourt-'+state.settings.date+'.json',JSON.stringify(state,null,2),'application/json');}
+function backup(day=state){
+ const title=day.settings.title.replace(/[\\/:*?"<>|]/g,'-').slice(0,55);
+ const name='SwissCourt-'+day.settings.date+'-'+title+'-r'+day.revision+'.json';
+ downloadFile(name,JSON.stringify(day,null,2),'application/json');
+ return name;
+}
+function daySummary(day,includeStatus=true){
+ const s=day.settings;
+ return '<p><strong>'+esc(s.title)+'</strong> · '+esc(s.date.split('-').reverse().join('.'))+'<br>'+esc(s.venue)+' · '+esc(s.level)+
+  '<br>Категории ('+day.categories.length+') · '+day.categories.map(c=>esc(c.name||c.code)).join(', ')+
+  '<br>Заявок '+day.entries.length+' · игроков '+day.entries.reduce((n,e)=>n+e.players.length,0)+' · сыграно '+day.matches.filter(m=>m.status==='done').length+
+  (includeStatus?'<br>'+(day.sentAt?'Передан в Лигу':day.closed?'Завершён':day.started?'Идёт':'Подготовка'):'')+'</p>';
+}
+const closeButton='<button class="btn" data-action="close">Закрыть</button>';
+let retryNetwork,restoreRevision;
+function networkFailure(error,retry,upload=false){
+ let message=error.message;
+ if(error.name==='TimeoutError')message='Сервер не ответил вовремя. Проверьте соединение.';
+ else if(navigator.onLine===false)message='Нет подключения к интернету. Восстановите соединение.';
+ else if(error.name==='TypeError'||/failed to fetch|fetch failed|networkerror/i.test(message))
+  message=['127.0.0.1','localhost','[::1]'].includes(location.hostname)?
+   'Нет связи с локальным сервером SwissCourt. Запустите START-WINDOWS.cmd, оставьте окно терминала открытым и повторите операцию.':
+   'Нет связи с сервером SwissCourt. Проверьте интернет и повторите операцию.';
+ else if(error.name==='SyntaxError')message='Сервер вернул непонятный ответ. Проверьте соединение.';
+ const {id,revision}=state;
+ retryNetwork=()=>{if(id===state.id&&revision===state.revision)return retry();toast('Турнир изменился. Начните операцию заново.');};
+ dialog(upload?'Передача не подтверждена':'Не удалось загрузить участников',upload?'Результаты сохранены на устройстве':'Состав турнира не изменён','<p>'+esc(message)+'</p>',
+  closeButton+'<button class="btn primary" data-action="retry-network">Повторить</button>');
+}
 function exportProtocol(){
  if(mode!=='real'||!state.closed)return;
  try{
@@ -152,6 +180,7 @@ async function sendLeagueResults(entered){
   const serialized=JSON.stringify(state);
   if(leaguePending?.serialized!==serialized)leaguePending={serialized,upload:leagueUpload(JSON.parse(serialized))};
   const pending=leaguePending;
+  pending.filename??=backup(pending.upload.backup);
   toast('Отправляем результаты и резервную копию…');
   const response=await fetch('./api/league-results',{method:'POST',headers:{'Content-Type':'application/json'},
    body:JSON.stringify({key,upload:pending.upload}),cache:'no-store',signal:AbortSignal.timeout(26000)});
@@ -161,18 +190,15 @@ async function sendLeagueResults(entered){
   if(!response.ok||data?.id!==pending.upload.id)throw Error(data?.error||'Лига не подтвердила сохранение.');
   leaguePending=null;
   try{localStorage.setItem(leagueConnectionKey,key);}catch{}
-  const target=new URL(leagueResultsUrl);
-  target.search=new URLSearchParams({view:'admin',section:'results',date:pending.upload.backup.settings.date,upload:data.id,
-   ...(data.tour?{tour:String(data.tour)}:{})});
-  const received=new Intl.DateTimeFormat('ru-RU',{dateStyle:'short',timeStyle:'short',timeZone:'Europe/Moscow'}).format(data.receivedAt);
-  dialog('Результаты отправлены',esc(pending.upload.backup.settings.title),
-   '<p>Лига сохранила результаты и резервную копию · '+esc(received)+' МСК.</p>',
-   '<button class="btn" data-action="close">Закрыть</button><a class="btn primary" href="'+esc(target.href)+
-   '" target="_blank" rel="noopener noreferrer">Открыть загрузку в Лиге</a>');
+  const received=new Intl.DateTimeFormat('ru-RU',{dateStyle:'short',timeStyle:'short',timeZone:'Europe/Moscow'}).format(data.receivedAt||Date.now());
+  const recorded=JSON.stringify(state)===serialized&&persist({...state,sentAt:Date.now()});
+  if(recorded)render();
+  dialog('Результаты переданы в Клубную лигу',esc(received)+' МСК',
+   daySummary(pending.upload.backup,false)+'<p>Лига приняла результаты и резервную копию. Публикация выполняется отдельно на сайте Лиги.</p>'+
+   '<p>Копия отправлена на скачивание · '+esc(pending.filename)+'</p>'+
+   (recorded?'':'<p>Статус передачи на устройстве не обновлён.</p>'),closeButton);
  }catch(error){
-  const message=(error.name==='TimeoutError'?'Лига не ответила вовремя.':error.message)+' Попробуйте отправить ещё раз.';
-  if($('#dialog').open&&entered!==undefined&&$('#league-upload-note'))$('#league-upload-note').textContent=message;
-  toast(message);
+  networkFailure(error,()=>sendLeagueResults(key),true);
  }finally{leagueSending=false;}
 }
 function importTargets(data){
@@ -207,19 +233,20 @@ function showLeagueCatalog(tours){
   cancel+'<button class="btn primary" data-action="fetch-league-roster">Показать заявки</button>');
 }
 async function fetchImport(payload){
- const requestId=++importRequest;
- const status=$('#import-status');status.textContent='Загрузка…';
+ const requestId=++importRequest,revision=state.revision,dayId=state.id;
+ const status=$('#import-status');if(status)status.textContent='Загрузка…';
  try{
   const response=await fetch('./api/import',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),cache:'no-store',signal:AbortSignal.timeout(20000)});
   const data=await response.json();if(!response.ok)throw Error(data.error||'Источник недоступен.');
-  if(!$('#dialog').open||!$('#import-status')||requestId!==importRequest)return;
+  if(!$('#dialog').open||requestId!==importRequest||status&&status!==$('#import-status'))return;
+  if(state.id!==dayId||state.revision!==revision||state.started){toast('Турнир изменился. Откройте импорт заново.');return;}
   if(payload.source==='league'&&data.tours){showLeagueCatalog(data.tours);return;}
   if(data.categories){
    dialog('Выберите разряд BadminTune',data.name||'Турнир',data.categories.map(c=>'<button class="btn import-category" data-action="fetch-category" data-url="'+esc(c.url)+'">'+esc(c.name)+'</button>').join('')+'<div id="import-status" role="status"></div>',cancel);return;
   }
   importPreview=data;
   showImportPreview(data);
- }catch(error){if($('#dialog').open&&$('#import-status')&&requestId===importRequest)$('#import-status').textContent='Не удалось импортировать: '+error.message+' Состав не изменён.';}
+ }catch(error){if($('#dialog').open&&requestId===importRequest&&(!status||status===$('#import-status')))networkFailure(error,()=>fetchImport(payload));}
 }
 function showImportPreview(data){
  const fromLeague=Boolean(data.selection),previous=state.entries.find(entry=>entry.leagueSource===data.selection&&fromLeague);
@@ -284,8 +311,6 @@ function confirmRosterImport(){
    Object.assign(target,{division:division.id,code:division.code,short:division.short,name});
   }else if(!importTargets(data).some(item=>item.id===category))throw Error('Выберите подходящую категорию.');
   if(data.selection){
-   const settings=day.settings;
-   if(!day.entries.some(entry=>entry.leagueSource)&&!settings.restMinutesCustom&&C.restInterval(settings)===C.restInterval())settings.restMinutes=5;
    updateLeagueRoster(day,data,category);
   }
   else day.entries.push(...data.entries.map(entry=>({id:crypto.randomUUID(),category,players:entry.players})));
@@ -294,7 +319,10 @@ function confirmRosterImport(){
   location.hash='participants';render();importPreview=null;}
 }
 document.addEventListener('click',event=>{
- const target=event.target.closest('[data-action]');if(!target)return;
+ const target=event.target.closest('[data-action]');
+ const menu=$('.top-actions .plan-menu');
+ if(menu?.open&&(target||!menu.contains(event.target)))menu.open=false;
+ if(!target)return;
  const action=target.dataset.action,id=target.dataset.id;
  if(boardMode&&!['backup','fetch-category','fetch-import'].includes(action))return;
  switch(action){
@@ -304,21 +332,32 @@ document.addEventListener('click',event=>{
  case 'offer-redraw':offerRedraw(id);break;
  case 'redraw':if(mutate(s=>T.redraw(s,id),'Тур пересчитан.'))$('#dialog').close();break;
  case 'backup':backup();break;
+ case 'close':retryNetwork=null;importRequest++;break;
+ case 'retry-network':if(retryNetwork){const retry=retryNetwork;retryNetwork=null;target.disabled=true;retry();}break;
+ case 'choose-restore':$('#restore-file').click();break;
+ case 'cancel-start':dialog('Отменить запуск турнира?','Все вызовы на корты будут сняты',
+  '<p>Состав, настройки и жеребьёвка сохранятся. Вы сможете изменить параметры и повторно запустить турнир с теми же соперниками.</p>',
+  cancel+'<button class="btn primary" data-action="confirm-cancel-start">Отменить запуск</button>');break;
+ case 'confirm-cancel-start':if(mutate(T.cancelStart)){$('#dialog').close();planDraft=null;view='participants';location.hash=view;render();}break;
  case 'export-protocol':exportProtocol();break;
  case 'send-league-results':sendLeagueResults();break;
  case 'send-league-key':sendLeagueResults($('#league-upload-key').value);break;
- case 'new-day':dialog('Создать новый день?','Текущий день будет заменён','<p>Сначала сохраните резервную копию. Протокол завершённого тура можно скачать в таблицах. Демонстрационные сценарии хранятся отдельно.</p>','<button class="btn" data-action="backup">Скачать копию</button>'+cancel+'<button class="btn primary" data-action="confirm-new-day">Создать новый день</button>');break;
- case 'confirm-new-day':if(persist(T.newDay())){$('#dialog').close();view='tournament';filter='all';query='';lookupQuery='';rosterCategory='';rosterSelected.clear();location.hash='tournament';render();}break;
+ case 'new-day':dialog('Создать новый день?','Текущий день будет заменён','<p>Сначала сохраните резервную копию. Протокол завершённого тура можно скачать в меню «Управление». Демонстрационные сценарии хранятся отдельно.</p>','<button class="btn" data-action="backup">Скачать копию</button>'+cancel+'<button class="btn primary" data-action="confirm-new-day">Создать новый день</button>');break;
+ case 'confirm-new-day':if(persist(T.newDay())){leaguePending=retryNetwork=backupPreview=realDraft=planDraft=null;$('#dialog').close();view='tournament';filter='all';query='';lookupQuery='';rosterCategory='';rosterSelected.clear();location.hash='tournament';render();}break;
  case 'close-day':{
   if(!state.categories.every(c=>T.roundStatus(state,c.id).complete)){toast('Сначала завершите все встречи.');return;}
   const tied=state.categories.filter(c=>T.standings(state,c.id).some(r=>r.tied));
   dialog('Зафиксировать результаты?','Результаты сохранятся',(tied.length?'<p>В разрядах '+tied.map(c=>c.code).join(', ')+' есть разделённые места. Они сохранятся в итогах.</p>':'')+
-   '<p>После завершения можно скачать протокол тура в таблицах.</p>',cancel+'<button class="btn primary" data-action="confirm-close-day">Завершить</button>');break;
+   '<p>После завершения можно скачать протокол тура в меню «Управление».</p>',cancel+'<button class="btn primary" data-action="confirm-close-day">Завершить</button>');break;
  }
- case 'confirm-close-day':if(state.categories.every(c=>T.roundStatus(state,c.id).complete)&&persist({...state,closed:true})){$('#dialog').close();render();}break;
- case 'reopen-day':if(persist({...state,closed:false}))render();break;
+ case 'confirm-close-day':if(state.categories.every(c=>T.roundStatus(state,c.id).complete)&&persist({...state,closed:true,closedAt:Date.now()})){$('#dialog').close();render();}break;
+ case 'reopen-day':if(state.closed&&persist({...state,closed:false,closedAt:undefined,sentAt:undefined})){$('#dialog').close();render();}break;
  case 'recover':if(editorReady&&recoveryState){try{state=D.recover(localStorage,recoveryState);storageError='';recoveryState=null;render();toast('Предыдущая запись восстановлена.');}catch(error){toast(error.message);}}break;
- case 'restore-backup':if(backupPreview){try{if(!editorReady)throw Error('Откройте вкладку организатора.');if(storageError)state=D.recover(localStorage,backupPreview);else if(!persist(backupPreview))break;storageError='';recoveryState=null;backupPreview=null;$('#dialog').close();render();toast('День восстановлен.');}catch(error){toast(error.message);}}break;
+ case 'restore-backup':if(backupPreview){try{if(!editorReady)throw Error('Откройте вкладку организатора.');if(restoreRevision!==state.id+':'+state.revision)throw Error('Турнир изменился. Выберите файл повторно.');
+ if(state.entries.length||state.started)backup();
+ if(storageError)state=D.recover(localStorage,backupPreview);else if(!persist(backupPreview))break;storageError='';recoveryState=null;backupPreview=null;planDraft=realDraft=importPreview=null;leaguePending=null;rosterCategory=query=lookupQuery='';rosterSelected.clear();filter='all';selectedCategory=state.categories[0].id;
+ view=state.closed?'standings':state.started?'dashboard':'tournament';location.hash=view;render();
+ dialog('Турнир восстановлен','Данные сохранены на устройстве',daySummary(state),closeButton+(state.closed?'<button class="btn primary" data-action="reopen-day">Открыть для исправления</button>':''));}catch(error){toast(error.message);}}break;
  case 'import-league':
  case 'fetch-league-catalog':leagueImportDialog();break;
  case 'fetch-league-roster':fetchImport({source:'league',selection:$('#league-selection').value});break;
@@ -330,7 +369,13 @@ document.addEventListener('click',event=>{
 document.addEventListener('change',async event=>{
  if(event.target.id!=='restore-file'||!event.target.files?.[0])return;
  try{const file=event.target.files[0];if(file.size>10*1024*1024)throw Error('Файл больше 10 МБ.');backupPreview=D.decode(await file.text());
-  dialog('Восстановить игровой день?',esc(backupPreview.settings.title),'<p>'+esc(backupPreview.settings.date)+' · '+backupPreview.entries.length+' участников / пар · '+backupPreview.matches.filter(m=>m.status==='done').length+' результатов.</p><p>Этот файл заменит текущий день на устройстве.</p>','<button class="btn" data-action="backup">Скачать текущий день</button>'+cancel+'<button class="btn primary" data-action="restore-backup">Восстановить</button>');
+  event.target.value='';
+  restoreRevision=state.id+':'+state.revision;
+  const replace=state.entries.length||state.started;
+  dialog('Восстановить турнир из файла?',esc(file.name),
+   (replace?'<h3>Сейчас на устройстве</h3>'+daySummary(state):'')+'<h3>В файле</h3>'+daySummary(backupPreview)+
+   (replace?'<p>Перед заменой текущего турнира браузер скачает его резервную копию.</p>':''),
+   cancel+'<button class="btn primary" data-action="restore-backup">'+(replace?'Скачать копию и заменить':'Восстановить')+'</button>');
  }catch(error){backupPreview=null;toast('Файл не принят: '+error.message);}
 });
 async function prepareOffline(){

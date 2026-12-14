@@ -26,7 +26,7 @@ export default {async fetch(request){
    if(data?.source==='league')return json(await importLeague(data.selection));
    if(typeof data?.url!=='string')throw Error('Укажите ссылку.');
    return json(await importSource(data.url));
-  }catch(error){return json({error:error.name==='TimeoutError'?'Источник не ответил вовремя. Попробуйте позже.':error.message},400);}
+  }catch(error){return json({error:error.name==='TimeoutError'?'Источник не ответил вовремя. Попробуйте позже.':error instanceof TypeError?'Нет связи с источником участников. Проверьте интернет и повторите загрузку.':error.message},400);}
  }
  if(!['GET','HEAD'].includes(request.method))return new Response('Method not allowed',{status:405});
  const name=url.pathname==='/'?'index.html':url.pathname.slice(1),asset=assets[name];

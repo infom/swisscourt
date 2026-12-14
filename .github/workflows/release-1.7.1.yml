@@ -1,0 +1,28 @@
+name: Publish SwissCourt 1.7.1
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/release-1.7.1.yml']
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.event.head_commit.message == 'Release SwissCourt 1.7.1'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm ci
+      - run: npm run build
+      - run: npm test
+      - run: python3 scripts/package-release.py
+      - name: Publish Windows archive and checksum
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sed -n '/^## 1\.7\.1 /,/^## 1\.6\.0 /{ /^-/p; }' CHANGELOG.md > notes.md
+          gh release create v1.7.1 artifacts/SwissCourt-1.7.1.zip artifacts/SHA256SUMS.txt --target "$GITHUB_SHA" --title 'SwissCourt 1.7.1' --notes-file notes.md

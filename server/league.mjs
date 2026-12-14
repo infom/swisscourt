@@ -48,7 +48,9 @@ export async function importLeague(selection,fetcher=fetch){
  const entries=data.entries.map(entry=>{
   if(!Array.isArray(entry?.players)||entry.players.length!==size)invalid();
   if((entry.id!==undefined||entry.lineup!==undefined)&&(!uuid.test(entry.id??'')||! /^[a-f0-9]{64}$/.test(entry.lineup??'')))invalid();
-  return {players:entry.players.map(leaguePlayer),...(entry.id?{id:entry.id,lineup:entry.lineup}:{})};
+  const players=data.code==='XD'&&entry.players[0]?.sex==='f'&&entry.players[1]?.sex==='m'?
+   entry.players.slice().reverse():entry.players;
+  return {players:players.map(leaguePlayer),...(entry.id?{id:entry.id,lineup:entry.lineup}:{})};
  });
  const warnings=[];
  for(const [key,message] of Object.entries({pending:'Ожидают подтверждения',reserve:'В резерве',search:'В поиске партнёра'})){

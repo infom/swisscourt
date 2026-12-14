@@ -47,6 +47,7 @@ function boot({hash='',search='',savedState,legacyState,simulationControl,realSt
  vm.runInContext(script,context);
  return {run:code=>vm.runInContext(code,context),html:()=>node('#app').innerHTML,node,storage,intervals,downloads,opened,
   focused:()=>focused,
+  async restore(data){const target={id:'restore-file',dataset:{},classList:{contains:()=>false},files:[{name:'day.json',size:100,text:async()=>JSON.stringify(data)}]};for(const fn of listeners.get('change')||[])await fn({target});},
   input(id,value){const target=node(id);target.value=String(value);for(const fn of listeners.get('input')||[])fn({target});},
   change(dataset,value,id){const target={dataset,value,id,classList:{contains:()=>false}};for(const fn of listeners.get('change')||[])fn({target});},
   press(key,id=focused){let handled=false;for(const fn of listeners.get('keydown')||[])fn({key,target:node(id),preventDefault(){handled=true;}});return handled;},

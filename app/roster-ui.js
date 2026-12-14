@@ -46,6 +46,13 @@ function rosterDraw(category,order,editable){
   const context={brackets,nodes:brackets[0].nodes,matches:new Map(),resolve:ref=>ref.entry};
   return bracketTree(context,true,(participant,label)=>drawSeat(participant,id,participant?String(order.indexOf(participant)+1):label,editable));
  }
+ if(scheme==='swiss'){
+  const half=Math.floor(order.length/2);
+  return '<h3>Первый тур</h3>'+
+   '<div class="draw-groups">'+order.slice(0,half).map((player,i)=>'<section><h3>Встреча '+(i+1)+'</h3>'+
+    drawSeat(player,id,'1',editable)+drawSeat(order[i+half],id,'2',editable)+'</section>').join('')+
+   (order.length%2?'<section><h3>Отдыхает</h3>'+drawSeat(order.at(-1),id,'Пропуск',editable)+'</section>':'')+'</div>';
+ }
  return '<div class="draw-order">'+order.map((participant,index)=>drawSeat(participant,id,String(index+1),editable)).join('')+'</div>';
 }
 function roster(){

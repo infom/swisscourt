@@ -31,8 +31,8 @@ function initialRoutes(category){
 function defaultPlan(category,n){
  const division=T.divisions.find(c=>c.id===(category.division||category.id));
  const plan={...structuredClone(category),name:category.name===division?.name?category.code:category.name,
-  planned:category.planned||Math.max(2,n||8),scheme:category.scheme||(n>=2&&n<7?'circle':'swiss'),
-  scoreFormat:category.scoreFormat||'classic',circles:category.circles||1,
+  planned:category.planned||Math.max(2,n||8),scheme:category.scheme??(n>=2&&n<7?'circle':'swiss'),
+  scoreFormat:category.scoreFormat??'classic',circles:category.circles||1,
   bracketMode:category.bracketMode||'single',groupCount:category.groupCount||2,playoffs:category.playoffs||[]};
  if(plan.scheme==='groups'){
   plan.routes=initialRoutes(plan);
@@ -118,10 +118,11 @@ function groupFields(c,index){
 function planSelect(index,field,values,value,{disabled=false,leading='',compact='',label}={}){
  const labels={division:'Разряд',scoreFormat:'Формат счёта',scheme:'Схема',bracketMode:'Вариант олимпийки'};
  return '<span class="plan-select'+(leading?' has-icon':'')+(compact?' has-short-value':'')+'"><select class="form-control" aria-label="'+esc(label||labels[field])+
-  '" data-plan="'+field+'" data-index="'+index+'" '+(disabled?'disabled':'')+'>'+planOptions(values,value)+'</select>'+
+  '" '+(['scheme','scoreFormat'].includes(field)?'required ':'')+'data-plan="'+field+'" data-index="'+index+'" '+(disabled?'disabled':'')+'>'+planOptions(values,value)+'</select>'+
   (leading?icon(leading,'plan-select-icon'):'')+(compact?'<span class="plan-short-value" aria-hidden="true">'+esc(compact)+'</span>':'')+'</span>';
 }
 function schemeSettings(category,index,scheme,locked,readonly=locked){
+ if(!scheme)return '';
  if(scheme==='swiss'&&!readonly){
   const n=state.started?state.entries.filter(e=>e.category===category.id).length:category.planned;
   const min=state.started?T.startedSwissRounds(state,category.id):3;
@@ -139,34 +140,41 @@ function schemeSettings(category,index,scheme,locked,readonly=locked){
 }
 function planRow(category,index,metric){
  const n=state.entries.filter(e=>e.category===category.id).length,readonly=state.closed||!editorReady||!!storageError,locked=state.started||readonly;
- const scheme=category.scheme||T.schemeOf(state,category.id);
+ const scheme=category.scheme??T.schemeOf(state,category.id);
  const select=(field,values,value,options={})=>planSelect(index,field,values,value,{...options,disabled:options.disabled||(field==='scoreFormat'?readonly:locked)});
  const input=(field,type,value,attrs='')=>'<input class="form-control" type="'+type+'" aria-label="'+({name:'Название категории',planned:'Участники по плану'}[field])+'" data-plan="'+field+'" data-index="'+index+
   '" value="'+esc(value)+'" '+attrs+' '+(locked?'disabled':'')+'>';
  const names=Object.fromEntries(T.divisions.map(c=>[c.id,c.code+' · '+c.name]));
- const formats=Object.fromEntries(Object.entries(C.scoreFormats).filter(([,format])=>B.supportsDraws(scheme)||!format.allowsDraw)
+ const formats=Object.fromEntries(Object.entries(C.scoreFormats).filter(([,format])=>!scheme||B.supportsDraws(scheme)||!format.allowsDraw)
   .map(([key,format])=>[key,format.label]));
  const label=category.doubles?'Пар':'Участников',schemeIcon={circle:'refresh',swiss:'table',knockout:'grid',groups:'people'};
  return '<div class="plan-grid plan-category-row"><div class="plan-name">'+input('name','text',category.name,'maxlength="5" placeholder="'+esc(category.code)+'"')+'</div>'+
   '<div>'+select('division',names,category.division||category.id,{disabled:n>0,compact:category.code})+'</div>'+
   '<div class="plan-number">'+input('planned','number',locked?n:category.planned,'min="2" max="32"')+(n&&!locked&&n!==category.planned?
    '<button class="btn small" data-action="actual-count" data-index="'+index+'" title="Взять фактический состав">'+n+' '+label.toLowerCase()+'</button>':'')+'</div>'+
-  '<div>'+select('scoreFormat',formats,category.scoreFormat||'classic')+'</div>'+
-  '<div>'+select('scheme',B.schemes,scheme,{leading:schemeIcon[scheme]})+'</div>'+
+  '<div>'+select('scoreFormat',{...(!locked?{'':'Выберите счёт'}:{}),...formats},category.scoreFormat??'classic')+'</div>'+
+  '<div>'+select('scheme',{'':'Выберите схему',...B.schemes},scheme,{leading:schemeIcon[scheme]})+'</div>'+
   '<div class="plan-scheme-options"><div class="plan-option-controls" id="plan-options-'+index+'">'+schemeSettings(category,index,scheme,locked,readonly)+'</div><p class="plan-metric-error" id="plan-error-'+index+'">'+esc(metric.error)+'</p></div>'+
   '<div class="plan-category-stats" id="plan-metric-'+index+'">'+categoryCells(metric)+'</div>'+
   '<div class="plan-remove">'+(!locked?'<button class="icon-btn" data-action="remove-plan-category" data-index="'+index+'" aria-label="Удалить категорию '+esc(categoryLabel(category))+'" '+(n||planDraft.categories.length===1?'disabled':'')+'>'+icon('trash')+'</button>':'')+'</div></div>';
 }
+function tournamentMenu(){
+ const button=(action,text)=>'<button class="btn" data-action="'+action+'">'+text+'</button>';
+ const edit=editorReady&&!storageError;
+ return '<details class="plan-menu"><summary class="menu-trigger">Управление</summary><div class="plan-menu-panel">'+
+  (edit&&!state.sentAt?button('new-day','Новый турнир'):'')+
+  (!storageError?button('backup','Скачать резервную копию'):'')+
+  (editorReady&&recoveryState?button('recover','Восстановить предыдущую запись'):'')+
+  (editorReady?button('choose-restore','Восстановить из файла')+'<input hidden type="file" id="restore-file" accept=".json,application/json">':'')+
+  (edit&&state.started&&!state.closed&&!doneMatches().length?button('cancel-start','Отменить запуск'):'')+
+  (edit&&state.closed?button('reopen-day','Открыть для исправления'):'')+
+  (state.closed?button('export-protocol','Скачать протокол тура'):'')+
+  (edit&&state.sentAt?button('send-league-results','Повторить передачу'):'')+
+  button('about','О приложении')+'</div></details>';
+}
 function plannerActions(readonly){
- const menu='<details class="plan-menu"><summary class="btn">Ещё</summary><div class="plan-menu-panel">'+
-  '<button class="btn" data-action="backup">'+icon('download')+'Резервная копия</button>'+
-  (editorReady?'<label class="btn">Восстановить из файла<input id="restore-file" type="file" accept=".json,application/json" hidden></label>':'')+
-  (editorReady&&recoveryState?'<button class="btn" data-action="recover">Восстановить предыдущую запись</button>':'')+
-  (editorReady&&state.closed?'<button class="btn" data-action="reopen-day">Открыть для исправления</button>':'')+'</div></details>';
- return '<div class="plan-toolbar"><div class="plan-toolbar-management">'+
-  (editorReady?'<button class="btn" data-action="new-day">Новый турнир</button>':'')+menu+'</div>'+
-  (!readonly?'<div class="plan-toolbar-edit">'+(!state.started?'<button class="btn" data-action="add-plan-category" '+(planDraft.categories.length>=5?'disabled':'')+'>Добавить категорию</button>':'')+
-   '<span class="muted">Автосохранение</span></div>':'')+'</div>';
+ return readonly?'':'<div class="plan-toolbar-edit">'+(!state.started?'<button class="btn" data-action="add-plan-category" '+(planDraft.categories.length>=5?'disabled':'')+'>Добавить категорию</button>':'')+
+  '<span class="muted">Автосохранение</span></div>';
 }
 function planner(){
  ensurePlanDraft();
@@ -209,7 +217,7 @@ function saveLiveCourts(count){
  for(const match of returned)C.returnToQueue(next,match.id);
  next.settings.courts=count;
  if(!persistPlan(next))return false;
- $('.courts-dock').outerHTML=courtsDock();
+ if($('.courts-dock'))$('.courts-dock').outerHTML=courtsDock();
  if(returned.length)toast('Возвращено в очередь встреч: '+returned.length);
  return true;
 }
@@ -230,7 +238,7 @@ function savePlanSetting(field,value){
 function savePlanCategory(index){
  const draft=planDraft.categories[index],category={...draft,name:draft.name.trim()};
  if(Array.from(category.name).length>5)return;
- try{B.validPlan(category,category.planned);}catch{return;}
+ try{if(category.scheme&&category.scoreFormat)B.validPlan(category,category.planned);}catch{return;}
  if(JSON.stringify(category)===JSON.stringify(state.categories[index]))return;
  const categories=state.categories.map(current=>current.id===category.id?category:current);
  persistPlan({...state,categories});
@@ -279,6 +287,7 @@ function updatePlanField(target,commit){
  }else if(!commit)return;
  else if(field==='division'){
   const base=T.divisions.find(c=>c.id===target.value);
+  if(category.name===category.code||category.name===T.divisions.find(c=>c.code===category.code)?.name)category.name=base.code;
   Object.assign(category,{division:base.id,code:base.code,doubles:base.doubles,short:base.short});
  }else if(field==='groupCount'){
   category.groupCount=Number(target.value);
@@ -295,7 +304,7 @@ function updatePlanField(target,commit){
  else {
   category[field]=['rounds','circles'].includes(field)?Number(target.value):target.value;
   if(field==='scheme'){
-   if(!B.supportsDraws(category.scheme)&&C.scoreFormats[category.scoreFormat].allowsDraw)category.scoreFormat='two15';
+   if(category.scheme&&!B.supportsDraws(category.scheme)&&C.scoreFormats[category.scoreFormat]?.allowsDraw)category.scoreFormat='two15';
    if(category.scheme==='groups')normalizeGroupPlan(category);
   }
  }
@@ -318,7 +327,7 @@ document.addEventListener('click',event=>{
  case 'add-plan-category':{
   if(planDraft.categories.length>=5)return;
   const base=T.divisions.find(c=>!planDraft.categories.some(plan=>(plan.division||plan.id)===c.id))||T.divisions[0];
-  const category=defaultPlan({...base,id:'cat-'+crypto.randomUUID(),division:base.id,name:base.code},8);
+  const category=defaultPlan({...base,id:'cat-'+crypto.randomUUID(),division:base.id,name:base.code,scheme:'',scoreFormat:''},8);
   if(persistPlan({...state,categories:[...state.categories,category]}))planDraft.categories.push(category);
   render();break;
  }

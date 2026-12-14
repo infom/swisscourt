@@ -129,7 +129,7 @@ h1 { font-size: 22px; font-weight: 650; letter-spacing: -.5px; }
 .waiting-title strong, .waiting-title > span { color: #9c804e; }
 .waiting-title strong span { background: #f0e4c9; }
 .queue-row.blocked { background: #fffdf7; }
-.block-reasons { display: flex; flex-direction: column; gap: 3px; margin-top: 7px; color: #9b762f; font-size: 11px; }
+
 .progress-strip { display: grid; grid-template-columns: repeat(var(--division-count, 3), minmax(0, 1fr)); gap: 12px; margin-top: 12px; }
 .division-progress { display: flex; align-items: center; gap: 11px; padding: 11px 12px; background: white; border: 1px solid #dbe3d3; border-radius: 6px; }
 .division-progress .division-tag { font-size: 20px; height: 30px; min-width: 43px; }
@@ -387,7 +387,7 @@ dialog::backdrop { background: #132c2359; }
 
  .queue-actions .btn { min-width: 70px; font-size: 10px; min-height: 34px; padding: 6px; }
  .queue-actions .icon-btn { width: 29px; height: 34px; padding: 5px; }
- .block-reasons { font-size: 10px; }.prepare-label { font-size: 9px; }
+ .prepare-label { font-size: 9px; }
  .progress-strip { grid-template-columns: 1fr; gap: 7px; }.division-progress > small { display: block; }
  .progress-copy > span { font-size: 11px; }.overall-progress { font-size: 10px; gap: 5px; }.overall-progress b { font-size: 12px; }
  .page-heading { gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }.page-heading h1 { font-size: 20px; }.page-heading p { font-size: 11px; }
@@ -482,7 +482,7 @@ dialog::backdrop { background: #132c2359; }
 .queue-actions { grid-column: 3; grid-row: 1; }
 .queue-actions .btn { min-width: 90px; }
 .prepare-label { margin-top: 5px; }
-.block-reasons { margin-top: 5px; }
+
 .dialog-body .queue-row { grid-template-columns: 20px minmax(0,1fr) auto; gap: 10px; }
 .dialog-body .queue-row .queue-actions { grid-column: 3; grid-row: 1; }
 .dialog-body .queue-row .matchup { font-size: 14px; gap: 10px; }
@@ -969,3 +969,95 @@ button.game-result:hover { filter: brightness(1.15); box-shadow: 0 0 0 2px #6e97
 .detail-match .result-winner { background: #e0f2dc; color: #1e603d; }
 .detail-match .result-loser { background: #f9e2e5; color: #8b2d39; }
 .dialog-body .detail-decision { text-align: center; margin-top: 7px; }
+
+/* 1.7 · Очередь и управление */
+@media (min-width:1200px) {
+.queue-panel .queue-row {padding:5px 15px;min-height:48px}
+.queue-panel .queue-match .matchup {width:100%;grid-template-columns: minmax(0,1fr) auto minmax(0,1fr);font-size:20px;gap:24px}
+.queue-panel .match-side.with-activity {display:flex;justify-content:flex-start;gap:10px}
+.queue-panel .team-names { flex-direction:row;align-items:center;gap:0;white-space:nowrap;letter-spacing:-.3px}
+.queue-panel .team-names span+span:before {content:' / ';color:#84978a;font-weight:400;white-space:pre}
+.queue-panel .versus {display:flex;flex-direction:row;gap:7px;align-items:center;justify-content:center}
+.queue-panel .versus .division-code {font-size:15px;min-width:34px;height:24px;padding:3px 6px}
+.queue-panel .versus small {max-width:145px;white-space:normal;text-align:center}
+.queue-panel .queue-actions .btn {min-height:32px;padding:5px 10px;min-width:82px}
+.queue-panel .queue-actions .icon-btn {height:32px}
+.queue-panel .queue-actions {gap:6px}
+.queue-panel .queue-order {font-size:16px}
+.queue-panel .match-side.with-activity:first-child {justify-content:flex-end}
+.queue-panel .match-side .activity {padding:4px 7px;border-radius:5px;background:#edf5ee;gap:5px}
+.queue-panel .activity.activity-busy {background:#e5effb}
+.queue-panel .activity.activity-short {background:#fff3dd}
+.queue-panel .activity.activity-critical {background:#ffe9e9}
+.queue-panel .activity.activity-normal b:after,.queue-panel .activity.activity-short b:after,.queue-panel .activity.activity-critical b:after {content:' мин';font-size:13px;font-weight:500}
+.queue-panel .queue-match .match-side:last-child .activity {order:-1}
+.queue-panel .queue-match .match-side:last-child .team-names {order:1}
+.queue-panel .queue-match .versus {gap:8px}
+.queue-panel .queue-match .versus small {color:#465c50}
+}
+
+.queue-panel .queue-row:is(:hover,:focus-within) { background:#e4f4e8;box-shadow:inset 4px 0 #208356 }
+.queue-panel .queue-match .versus small,.courts-dock .versus small,.courts-dock .court-division small,.board .board-court-division small {font-size:16px;font-weight:750;line-height:1.15}
+.queue-panel .team-names {min-width:0;flex-wrap:wrap}
+.queue-panel .team-names span {overflow-wrap:anywhere;white-space:normal}
+.queue-panel .activity {flex-shrink:0}
+.queue-panel .queue-actions {flex-wrap:wrap}
+.topbar {height:auto;position:relative;z-index:12;gap:8px}
+.topbar .top-actions {flex-wrap:wrap;justify-content:flex-end;gap:6px}
+.top-actions .btn {padding:5px 9px}
+.top-actions .plan-menu-panel .btn {color:#153b2a;background:white}
+.top-actions .plan-menu-panel .btn:hover {background:#e4f4e8}
+.topbar .menu-trigger {
+ display:inline-flex;align-items:center;justify-content:space-between;gap:14px;min-height:34px;
+ padding:5px 12px;border:1px solid #afc1b4;border-radius:6px;background:#f5f8f5;
+ color:#244836;font-size:13px;font-weight:600;white-space:nowrap;cursor:pointer;
+}
+.menu-trigger::after {
+ content:"";width:7px;height:7px;border:solid currentColor;border-width:0 2px 2px 0;
+ transform:translateY(-2px) rotate(45deg);pointer-events:none;
+}
+.topbar .menu-trigger:hover {background:#e8f1e9;border-color:#789984}
+.topbar .plan-menu[open] > summary,.topbar .court-menu:has(select:open) {background:#dcefe1;border-color:#32865a;color:#165332}
+.plan-menu[open] > summary::after,.court-menu:has(select:open)::after {transform:translateY(2px) rotate(225deg)}
+.topbar .court-menu {position:relative}
+.court-menu select {position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+.court-menu:focus-within,.menu-trigger:focus-visible {outline:2px solid #269660;outline-offset:2px}
+.plan-select select:required:invalid {color:#934900;border-color:#bc7e34;background-color:#fff8e9}
+.day-clocks {display:grid;justify-items:end;line-height:1.1;white-space:nowrap;font-variant-numeric:tabular-nums;font-weight:700;flex-shrink:0}
+.day-clocks span {font-size:13px}
+.topbar .board-clock {font-size:18px}
+.board .day-clocks span {font-size:17px;color:#c8e3c9}
+.board-division-heading > .board-division-counts,.board-division-counts {display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;font-size:14px}
+.board-division-counts span {white-space:nowrap}
+.board-division-counts b {font-size:18px;color:inherit}
+.playing-count {color:#137448}
+.board .playing-count {color:#8eecb1}
+.board .board-division-heading>.board-division-counts {flex:0 1 auto;justify-content:flex-end}
+.progress-legend,.board-header .progress-legend {border:0;padding:0;gap:10px;font-size:12px}
+.board-header .progress-legend {color:#f1f8e9;white-space:nowrap;font-size:14px}
+.progress-legend .game-result,.board-header .progress-legend .game-result {width:15px;height:15px;display:inline-grid;place-items:center;font-size:10px;padding:0}
+.board:not(:has(.board-next)) {grid-template-rows:auto minmax(0,1fr) auto}
+.game-result.playing small,.opponent-number {position:absolute;line-height:1;pointer-events:none;color:inherit}
+.game-result.playing small {font-size:8px;bottom:1px;left:0;right:0;text-align:center;letter-spacing:1px}
+.opponent-number {bottom:2px;right:2px;font-size:9px;font-weight:600}
+.board .game-result .block-score.games-2,.game-result .block-score.games-2 {grid-template-rows:repeat(2,15px);line-height:15px;font-size:14px;align-self:center;width:27px}
+.games-2 .game-score-line {grid-template-columns:7px 16px 4px}
+.operator .panel:has(.chess-table),.operator .group-tables section {overflow:auto}
+.operator .chess-table {width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+.operator .chess-table :is(th,td) {text-align:center;padding:5px;border:1px solid #dae4dc}
+.operator .chess-table .chess-player {text-align:left;white-space:nowrap;position:sticky;left:0;background:white;z-index:1}
+.operator .chess-table .chess-self {background:#e2ebe5}
+.operator .chess-table tbody tr:hover {background:#f0f8ef}
+.operator .chess-leader svg {width:16px;height:16px}
+.operator .chess-table .team-names {display:inline-flex}
+@media(max-width:1250px){.topbar .offline-status {display:none}.board-header .progress-legend span:nth-child(n+4){display:none}}
+@media(max-width:850px){.topbar {flex-wrap:wrap}.topbar .top-actions {justify-content:flex-start}.top-actions .plan-menu-panel {right:auto;left:0}.board-header .progress-legend {font-size:11px;gap:4px}.queue-panel .queue-actions .btn {min-width:0}}
+
+.courts-dock .court-match .versus small {max-width:96px;white-space:normal;text-align:center}
+.day-context {min-width:0}
+.day-context strong,.board-title {overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.day-context span,.topbar .brand,.topbar .top-actions {flex-shrink:0}
+.topbar .top-actions {max-width:100%}
+.topbar .tournament-status.ready {color:#11633b}
+.court-menu select option {color:#1b3828;background:white}
+@media (max-width:650px){.topbar .top-actions .plan-menu-panel {position:fixed;left:8px;right:8px;top:auto;margin-top:4px}.board-header .progress-legend {display:none}}

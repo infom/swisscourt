@@ -2,7 +2,7 @@ const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const C=require('../app/core.js'),T=require('../app/tournament.js'),D=require('../app/storage.js');
 function day(counts={md:8,wd:9}){
- const s=T.newDay();s.categories=s.categories.filter(c=>counts[c.id]);
+ const s=require('./fixtures.cjs').legacyDay();s.categories=s.categories.filter(c=>counts[c.id]);
  for(const c of s.categories)for(let i=0;i<counts[c.id];i++)s.entries.push({id:c.id+i,category:c.id,players:[0,1].map(j=>({name:'Имя '+c.id+i+'фамилия'+j,rating:1800-i*43-j*21}))});
  return s;
 }
@@ -15,7 +15,7 @@ function round(s,category,seed=1){
  }
 }
 test('new real day has no fictional participants and is separate from demos',()=>{
- const s=T.newDay();assert.equal(s.started,false);assert.equal(s.entries.length,0);assert.equal(s.matches.length,0);assert.equal(s.settings.courts,7);
+ const s=require('./fixtures.cjs').legacyDay();assert.equal(s.started,false);assert.equal(s.entries.length,0);assert.equal(s.matches.length,0);assert.equal(s.settings.courts,7);
  assert.throws(()=>T.start(s),/двух/);assert.notEqual(D.key,'swisscourt-ui-md-wd-7-v1-live');
 });
 test('seed bands are drawn once and later draws preserve all seeded seats, including swaps',()=>{

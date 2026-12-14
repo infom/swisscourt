@@ -1,6 +1,6 @@
 /* SwissCourt: organizer and public display. */
 'use strict';
-const appVersion='1.6.0';
+const appVersion='1.7.1';
 const C=SwissCourtCore;
 const T=SwissCourtTournament,D=SwissCourtStorage;
 const S=typeof SwissCourtSimulation==="undefined"?null:SwissCourtSimulation;
@@ -41,7 +41,7 @@ const prepareMatchCount=4;
 let mode=['simulation','prep','live'].includes(params.get('scenario'))?params.get('scenario'):'real';
 let editorReady=false,editorBusy=false,recoveryState=null;
 let offlineReady=false,offlineError='';
-const courtDockSizes={minimal:'Минимум',compact:'Компактный',full:'Полный'};
+const courtDockSizes={hidden:'Скрыть',minimal:'Минимум',compact:'Компактный',full:'Полный'};
 const courtDockSizeKey='swisscourt-court-dock-size';
 let courtDockSize='full';
 try{const saved=localStorage.getItem(courtDockSizeKey);if(Object.hasOwn(courtDockSizes,saved))courtDockSize=saved;}catch{}
@@ -93,7 +93,7 @@ function persist(next){
  try{if(mode==='real')state=D.commit(localStorage,next,state);else{localStorage.setItem(storageKey(),JSON.stringify(next));state=next;}if(typeof scheduleReadyMatches==='function')scheduleReadyMatches();return true;}
  catch(error){toast('Изменение не сохранено. '+error.message);return false;}
 }
-function mutate(fn,message){if(boardMode){toast('Табло доступно только для просмотра.');return false;}if(mode==='real'&&state.closed){toast('День завершён. Откройте его для исправления в настройках.');return false;}if(mode==='simulation'){toast('В симуляции вызов и результаты обновляются автоматически.');return false;}const next=structuredClone(state);try{fn(next);}catch(error){toast(error.message);return false;}if(!persist(next))return false;render();if(message)toast(message);return true;}
+function mutate(fn,message){if(boardMode){toast('Табло доступно только для просмотра.');return false;}if(mode==='real'&&state.closed){toast('День завершён. Откройте его для исправления через меню «Управление».');return false;}if(mode==='simulation'){toast('В симуляции вызов и результаты обновляются автоматически.');return false;}const next=structuredClone(state);try{fn(next);}catch(error){toast(error.message);return false;}if(!persist(next))return false;render();if(message)toast(message);return true;}
 function toast(message){const el=$('#toast');el.textContent=message;el.classList.add('show');clearTimeout(toast.timer);toast.timer=setTimeout(()=>el.classList.remove('show'),4600);}
 const entry=id=>state.entries.find(e=>e.id===id);
 const cat=id=>state.categories.find(c=>c.id===id);
@@ -131,7 +131,8 @@ function categoryProgress(id){
  const category=cat(id),n=state.entries.filter(e=>e.category===id).length;
  const total=T.totalMatches(state,id);
  const done=state.matches.filter(m=>m.category===id&&m.status==='done').length;
- return {total,done,left:Math.max(0,total-done),round:currentRound(id),rounds:state.started?T.roundCount(state,id):category.rounds};
+ const playing=state.matches.filter(m=>m.category===id&&m.status==='playing').length;
+ return {total,done,playing,left:Math.max(0,total-done-playing),round:currentRound(id),rounds:state.started?T.roundCount(state,id):category.rounds};
 }
 const totalMatches=()=>state.categories.reduce((sum,c)=>sum+categoryProgress(c.id).total,0);
 const scoreText=m=>m.scores.map(s=>s.join(':')).join(' · ');
@@ -174,6 +175,7 @@ function pendingByeMarker(id){
 }
 function preparingMatches(){
  const available=C.queue(state,gameNow());
+ if(mode==='real')return available.filter(m=>m.pinned).slice(0,prepareMatchCount);
  return [...available.filter(m=>m.pinned),...available.filter(m=>!m.pinned)].slice(0,prepareMatchCount);
 }
 function categoryFilters(active,action,all=true){
@@ -203,24 +205,44 @@ function nav(){
   [['dashboard','grid',state.started?'Очередь':'Подготовка'],...active.slice(1),['participants','people','Участники'],['settings','settings','Настройки']];
  return '<div class="workspace-nav"><nav class="nav" aria-label="Основная навигация">'+items.map(([id,ico,label])=>'<a href="#'+id+'" class="'+(view===id?'active':'')+'" '+(view===id?'aria-current="page"':'')+'>'+icon(ico)+'<span>'+label+'</span>'+(id==='dashboard'&&state.started?'<span class="count">'+C.queueItems(state,gameNow()).length+'</span>':'')+'</a>').join('')+'</nav><div class="player-lookup"><label class="search">'+icon('search')+'<input id="player-lookup" class="form-control" type="search" autocomplete="off" placeholder="Когда я играю? Фамилия…" aria-label="Когда я играю — поиск по фамилии" aria-expanded="'+Boolean(lookupQuery)+'" aria-controls="lookup-results" value="'+esc(lookupQuery)+'"></label><div id="lookup-results" class="lookup-results" '+(!lookupQuery?'hidden':'')+' aria-live="polite">'+lookupResults()+'</div></div></div>';
 }
+function launchReason(){
+ try{T.validate(state,{ready:true});}catch(error){return error.message;}
+ const missing=state.categories.find(c=>!T.preparedOrder(state,c.id));
+ return missing?'Проведите жеребьёвку · '+categoryLabel(missing):'';
+}
 function tournamentStatus(){
- if(state.closed)return ['finished','Турнир завершён'];
- if(state.started)return ['running','Турнир идёт'];
- return ['preparing','Турнир готовится'];
+ if(state.closed)return state.sentAt?['finished','Результаты переданы']:['finished','Турнир завершён'];
+ if(state.started)return mode==='real'&&state.categories.every(c=>T.roundStatus(state,c.id).complete)?['finished','Все встречи сыграны']:['running','Турнир идёт'];
+ return mode==='real'&&!launchReason()?['ready','Готов к запуску']:['preparing','Подготовка'];
+}
+function durationText(){
+ if(state.startedAt==null)return '00:00';
+ const end=state.closed?(state.closedAt??Math.max(state.startedAt,...state.matches.map(m=>m.endedAt||0))):gameNow();
+ const minutes=Math.max(0,Math.floor((end-state.startedAt)/60000));
+ return [Math.floor(minutes/60),minutes%60].map(n=>String(n).padStart(2,'0')).join(':');
+}
+function clocks(){
+ return '<div class="day-clocks"><time class="board-clock" title="Текущее время">'+time(gameNow())+'</time><span title="Длительность турнира">⏱ <time id="elapsed-day">'+durationText()+'</time></span></div>';
+}
+function counts(p){
+ return '<div class="board-division-counts"><span><b>'+p.done+'</b> сыграно</span><span class="playing-count"><b>'+p.playing+'</b> играется</span><span><b>'+p.left+'</b> осталось</span></div>';
 }
 function dayContext(){return '<strong>'+esc(state.settings.title)+'</strong><span>'+dateLabel()+' · '+esc(state.settings.venue)+'</span>';}
 function topbar(){
  const [status,label]=tournamentStatus();
  const canEdit=mode==='real'&&editorReady&&!storageError;
- const action=canEdit&&!state.started?'<button class="btn primary" data-action="draw">Запустить турнир</button>':
-  canEdit&&!state.closed&&state.categories.every(c=>T.roundStatus(state,c.id).complete)?'<button class="btn primary" data-action="close-day">Зафиксировать результаты</button>':
-  canEdit&&state.closed&&view!=='standings'?'<button class="btn primary" data-action="send-league-results">Передать в Клубную лигу 8Я</button>':'';
+ const reason=canEdit&&!state.started?launchReason():'';
+ const action=!canEdit?'':!state.started?'<button class="btn primary" data-action="draw" '+(reason?'disabled title="'+esc(reason)+'"':'')+'>Запустить турнир</button>':
+  !state.closed&&status==='finished'?'<button class="btn primary" data-action="close-day">Зафиксировать результаты</button>':
+  state.sentAt?'<button class="btn primary" data-action="new-day">Новый турнир</button>':
+  state.closed?'<button class="btn primary" data-action="send-league-results">Передать в Лигу</button>':'';
+ const courts=state.started&&!state.closed?'<label class="court-menu menu-trigger">Корты<select id="court-dock-size" aria-label="Размер панели кортов">'+planOptions(courtDockSizes,courtDockSize)+'</select></label>':'';
  return '<header class="topbar"><a class="brand" href="'+(mode==='real'?'#tournament':'#dashboard')+'"><span class="brand-mark">'+icon('court')+
   '</span><strong>SwissCourt</strong><span class="demo-label">v'+appVersion+'</span></a><div class="day-context">'+dayContext()+'</div><div class="top-actions">'+
-  (mode==='real'?'<strong class="tournament-status '+status+'" role="status">'+label+'</strong>':'')+action+simulationControls()+
+  (mode==='real'?'<strong class="tournament-status '+status+'" role="status">'+label+'</strong>':'')+action+simulationControls()+courts+(mode==='real'?tournamentMenu():'')+clocks()+
   '<button class="btn dark" data-action="board">'+icon('monitor')+'<span>Табло</span></button>'+
   '<span class="offline-status" title="'+esc(offlineError||'Заранее откройте приложение с интернетом на каждом устройстве')+'">'+
-  (offlineReady?'● Офлайн готов':'○ Офлайн не готов')+'</span><button class="icon-btn" data-action="about" aria-label="О приложении">'+icon('info')+'</button></div></header>';
+  (offlineReady?'● Офлайн готов':'○ Офлайн не готов')+'</span></div></header>';
 }
 
 function heading(title,subtitle,actions=''){
@@ -246,8 +268,8 @@ function courtCard(number){
 }
 function courtsDock(){
  const layout=courtDockSize==='full'?'courts-grid '+(state.settings.courts>4?'dense-courts':''):'courts-strip';
- const size='<select id="court-dock-size" class="court-dock-size" aria-label="Размер панели кортов">'+planOptions(courtDockSizes,courtDockSize)+'</select>';
- return '<section class="courts-dock courts-dock-'+courtDockSize+'" aria-label="Постоянная панель кортов">'+size+'<div class="'+layout+'" style="--court-count:'+Math.min(4,state.settings.courts)+';--total-courts:'+state.settings.courts+'">'+Array.from({length:state.settings.courts},(_,i)=>courtCard(i+1)).join('')+'</div></section>';
+ if(courtDockSize==='hidden')return '';
+ return '<section class="courts-dock courts-dock-'+courtDockSize+'" aria-label="Постоянная панель кортов"><div class="'+layout+'" style="--court-count:'+Math.min(4,state.settings.courts)+';--total-courts:'+state.settings.courts+'">'+Array.from({length:state.settings.courts},(_,i)=>courtCard(i+1)).join('')+'</div></section>';
 }
 function autoCall(){
  if(!state.started||state.closed||mode==='simulation'||mode==='real'&&(!editorReady||storageError))return;
@@ -265,11 +287,12 @@ function autoCall(){
 function queueRow(m,index,court=0){
  const availability=C.matchAvailability(state,m),canCall=availability.available&&freeCourts().length>0;
  const position=queuePositions.get(m.id)||0,blocked=blockersText(m);
- return '<article class="queue-row '+(!availability.available?'blocked':'')+'" data-match="'+m.id+'"><div class="queue-order">'+(availability.available?String(position).padStart(2,'0'):icon('clock'))+'</div><div class="queue-match">'+matchup(m,'queue-matchup','compact')+(m.pinned&&preparingMatches().some(next=>next.id===m.id)?'<span class="prepare-label">'+icon('pin')+'Приготовиться</span>':'')+(!availability.available?'<div class="block-reasons">'+blocked.map(reason=>'<span>'+esc(reason)+'</span>').join('')+'</div>':'')+'</div><div class="queue-actions">'+(!court?'<button class="icon-btn '+(m.pinned?'selected':'')+'" data-action="pin" data-id="'+m.id+'" aria-label="'+(m.pinned?'Убрать отметку':'Приготовиться')+': '+esc(surnames(m.a))+'" aria-pressed="'+m.pinned+'" '+(!availability.available?'disabled':'')+' title="Приготовиться">'+icon('pin')+'</button>':'')+'<button class="btn '+(canCall?'primary':'')+'" data-action="'+(court?'assign-to-court':'assign')+'" '+(court?'data-court="'+court+'" ':'')+'data-id="'+m.id+'" '+(!canCall?'disabled':'')+' title="'+esc(!availability.available?blocked.join('. '):!freeCourts().length?'Все корты заняты':'Назначить свободный корт')+'">'+(availability.available?'Вызвать':'Ожидает')+'</button></div></article>';
+ const score=!court&&mode==='real'&&editorReady&&!storageError?'<button class="btn small" data-action="score" data-id="'+m.id+'">Внести счёт</button>':'';
+ return '<article class="queue-row '+(!availability.available?'blocked':'')+'" data-match="'+m.id+'"'+(blocked.length?' title="'+esc(blocked.join('. '))+'"':'')+'><div class="queue-order">'+(availability.available?String(position).padStart(2,'0'):icon('clock'))+'</div><div class="queue-match">'+matchup(m,'queue-matchup','compact')+(m.pinned&&preparingMatches().some(next=>next.id===m.id)?'<span class="prepare-label">'+icon('pin')+'Приготовиться</span>':'')+'</div><div class="queue-actions">'+score+(!court?'<button class="icon-btn '+(m.pinned?'selected':'')+'" data-action="pin" data-id="'+m.id+'" aria-label="'+(m.pinned?'Убрать отметку':'Приготовиться')+': '+esc(surnames(m.a))+'" aria-pressed="'+m.pinned+'" '+(!m.pinned&&!availability.available?'disabled':'')+' title="Приготовиться">'+icon('pin')+'</button>':'')+'<button class="btn '+(canCall?'primary':'')+'" data-action="'+(court?'assign-to-court':'assign')+'" '+(court?'data-court="'+court+'" ':'')+'data-id="'+m.id+'" '+(!canCall?'disabled':'')+' title="'+esc(!availability.available?blocked.join('. '):!freeCourts().length?'Все корты заняты':'Назначить свободный корт')+'">'+(availability.available?'Вызвать':'Ожидает')+'</button></div></article>';
 }
 function divisionCard(c){
  const p=categoryProgress(c.id);
- return '<div class="division-progress">'+badge(c.id)+'<div class="progress-copy"><span><b>'+p.done+'</b> сыграно · <b>'+p.left+'</b> осталось</span><div class="progress" role="progressbar" aria-label="Прогресс '+c.code+'" aria-valuenow="'+p.done+'" aria-valuemin="0" aria-valuemax="'+p.total+'"><span style="width:'+(p.total?p.done/p.total*100:0)+'%"></span></div></div><small>'+esc(stageSummary(c.id))+'</small></div>';
+ return '<div class="division-progress">'+badge(c.id)+'<div class="progress-copy">'+counts(p)+'<div class="progress" role="progressbar" aria-label="Прогресс '+c.code+'" aria-valuenow="'+p.done+'" aria-valuemin="0" aria-valuemax="'+p.total+'"><span style="width:'+(p.total?p.done/p.total*100:0)+'%"></span></div></div><small>'+esc(stageSummary(c.id))+'</small></div>';
 }
 function dashboard(){
  if(!state.started)return preparation();
@@ -277,10 +300,15 @@ function dashboard(){
  const all=C.queueItems(state,gameNow()),list=all.filter(m=>filter==='all'||m.category===filter);
  const ready=list.filter(m=>C.matchAvailability(state,m).available),waiting=list.filter(m=>!C.matchAvailability(state,m).available);
  const autoCallButton=all.length&&mode!=='simulation'&&(mode!=='real'||editorReady&&!storageError)?
-  '<button class="btn primary small" data-action="auto-call" title="Вызвать доступные встречи всех категорий по порядку" '+(!freeCourts().length||!C.matchAvailability(state,all[0]).available?'disabled':'')+'>АВТОВЫЗОВ</button>':'';
+  '<button class="btn primary small" data-action="auto-call" title="Вызвать доступные встречи всех категорий по порядку" '+(!freeCourts().length||!all.some(m=>C.matchAvailability(state,m).available)?'disabled':'')+'>АВТОВЫЗОВ</button>':'';
  const interval=C.restInterval(state.settings);
  const restHelp='<span class="queue-help">'+(interval?'Рекомендуемый отдых · '+interval+' мин':'Отдых по плану · 0 мин')+'</span>';
- return (mode==='real'?liveForecast()+roundControls():'')+'<section class="queue-panel" id="queue"><div class="queue-toolbar"><div class="row"><h1>Очередь вызова</h1><span class="count">'+all.length+'</span>'+autoCallButton+'</div><div class="filter-row">'+categoryFilters(filter,'filter')+'</div>'+restHelp+'</div><div class="queue-group-title"><strong>Можно вызвать <span>'+ready.length+'</span></strong><span>Отдых рядом с парой · подробности при наведении</span></div>'+ready.map((m,i)=>queueRow(m,i)).join('')+(!ready.length?'<div class="empty">Сейчас нет доступных встреч. Причины ожидания указаны ниже.</div>':'')+(waiting.length?'<div class="queue-group-title waiting-title"><strong>Ожидают <span>'+waiting.length+'</span></strong><span>Встречи ждут завершения предыдущих игр своих участников</span></div>'+waiting.map((m,i)=>queueRow(m,i)).join(''):'')+'</section><section class="progress-strip" style="--division-count:'+state.categories.length+'" aria-label="Прогресс турниров">'+state.categories.map(divisionCard).join('')+'</section><div class="queue-bottom">'+summary()+'<span>Порядок рекомендуемый. Вызов — по решению организатора.</span></div>';
+ const byRound=mode==='real'&&list.some(m=>T.schemeOf(state,m.category)==='circle');
+ const rows=items=>items.map((m,i)=>queueRow(m,i)).join('');
+ const queueBody=byRound?rows(list):
+  rows(ready)+(!ready.length?'<div class="empty">Сейчас нет доступных встреч.</div>':'')+
+  (waiting.length?'<div class="queue-group-title waiting-title"><strong>Ожидают <span>'+waiting.length+'</span></strong><span>Игрок занят или не закончил предыдущую встречу</span></div>'+rows(waiting):'');
+ return (mode==='real'?liveForecast()+roundControls():'')+'<section class="queue-panel" id="queue"><div class="queue-toolbar"><div class="row"><h1>Очередь вызова</h1><span class="count">'+all.length+'</span>'+autoCallButton+'</div><div class="filter-row">'+categoryFilters(filter,'filter')+'</div>'+restHelp+'</div><div class="queue-group-title"><strong>Можно вызвать <span>'+ready.length+'</span></strong><span>Отдых рядом с парой · подробности при наведении</span></div>'+queueBody+'</section><section class="progress-strip" style="--division-count:'+state.categories.length+'" aria-label="Прогресс турниров">'+state.categories.map(divisionCard).join('')+'</section><div class="queue-bottom">'+summary()+'<span>Порядок рекомендуемый. Вызов — по решению организатора.</span></div>';
 }
 
 function preparation(){
@@ -317,20 +345,20 @@ function boardCourt(number){
  return '<article class="board-court '+(match?'':'free')+'" aria-label="Корт '+number+'">'+main+'</article>';
 }
 function board(){
- const upNext=preparingMatches(),clock=time(gameNow());
+ const upNext=preparingMatches();
  const courts=Array.from({length:state.settings.courts},(_,i)=>boardCourt(i+1)).join('');
  return '<div class="board" style="--division-count:'+state.categories.length+'"><header class="board-header"><div class="brand"><span class="brand-mark">'+icon('court')+
   '</span><strong>SwissCourt</strong></div><div class="board-title">'+esc(state.settings.title)+' <span>· '+dateLabel()+' · '+simulationStatus()+'</span></div>'+
-  '<time class="board-clock">'+clock+'</time></header><main class="board-tables" aria-label="Все турнирные таблицы">'+state.categories.map(category=>{
+  progressLegend(state.categories.some(c=>C.usesDrawRules(state,c.id)))+clocks()+'</header><main class="board-tables" aria-label="Все турнирные таблицы">'+state.categories.map(category=>{
    const progress=categoryProgress(category.id);
    return '<section class="board-division" data-category="'+category.id+'"><div class="board-division-heading">'+badge(category.id)+
     '<div><strong>'+esc(stageSummary(category.id))+'</strong></div>'+
-    '<div class="board-division-counts"><span><b>'+progress.done+'</b> сыграно</span><span><b>'+progress.left+'</b> осталось</span></div>'+
+    counts(progress)+
     '</div><div class="board-division-body">'+divisionContent(category.id,true)+'</div></section>';
-  }).join('')+'</main><section class="board-next"><div class="board-section-title"><h2>ПРИГОТОВИТЬСЯ</h2>'+
+  }).join('')+'</main>'+(upNext.length?'<section class="board-next"><div class="board-section-title"><h2>ПРИГОТОВИТЬСЯ</h2>'+
   '<span>'+(upNext.length?'Ближайшие встречи':'Ожидайте следующего вызова')+'</span></div>'+
   (upNext.length?'<div class="board-next-grid" style="--next-count:'+upNext.length+'">'+upNext.map(m=>'<article class="board-next-match">'+matchup(m)+'</article>').join('')+'</div>':'')+
-  '</section><section class="board-current"><div class="board-section-title"><h2>СЕЙЧАС НА КОРТАХ</h2></div><div class="board-courts" style="--court-count:'+
+  '</section>':'')+'<section class="board-current"><div class="board-section-title"><h2>СЕЙЧАС НА КОРТАХ</h2></div><div class="board-courts" style="--court-count:'+
   Math.min(4,state.settings.courts)+';--total-courts:'+state.settings.courts+'">'+courts+'</div></section></div>';
 }
 function fitBoardNames(){
@@ -439,14 +467,14 @@ function scoreDialog(id){
  const columns=format.targets.length,grid=' style="--score-columns:'+columns+'"';
  const fields=side=>format.targets.map((target,i)=>
   '<input class="score-input" id="score-'+i+'-'+side+'" '+(i===0&&side===0?'autofocus ':'')+'inputmode="numeric" type="text" pattern="[0-9]{1,2}" maxlength="2" autocomplete="off" aria-label="'+esc(surnames(side===0?match.a:match.b))+' — партия '+(i+1)+'" placeholder="—" value="'+(values[i]?.[side]??'')+'">').join('');
- const body='<div class="score-context"><strong>'+(!correction?'КОРТ '+match.court+' · ':'')+esc(matchStage(match))+' · '+format.label+'</strong></div>'+
+ const body='<div class="score-context"><strong>'+(match.status==='playing'?'КОРТ '+match.court+' · ':'')+esc(matchStage(match))+' · '+format.label+'</strong></div>'+
   '<p class="score-entry-hint">Введите счёт проигравшей пары и нажмите Enter. ↑, ↓ или Enter в пустом поле переключают пары в текущей партии.</p>'+
   '<p id="score-lot-note" class="score-lot-note" hidden>При полном равенстве победителя определит жребий при сохранении.</p>'+
   '<div class="score-head"'+grid+'><div class="score-team-heading"><span>Участники</span><span>Геймы</span></div>'+format.targets.map((target,i)=>'<span>'+(i+1)+' партия<br>до '+target+'</span>').join('')+'</div>'+
   [match.a,match.b].map((id,side)=>'<div class="score-team" id="score-team-'+side+'"'+grid+'><div class="score-team-label"><strong class="team-names">'+pairNames(id)+'</strong><span class="score-wins" id="score-wins-'+side+'"></span></div>'+fields(side)+'</div>').join('')+
   '<div id="score-announcement" class="score-announcement" role="status" aria-live="polite"></div><div class="error" id="score-error" role="alert"></div>';
- dialog(correction?'Исправить результат':'Результат встречи',correction?'Проверьте счёт по протоколу':'Сохранение результата освободит корт',body,
-  (correction?'':'<button class="btn ghost danger" data-action="return-queue" data-id="'+match.id+'">Вернуть в очередь</button>')+
+ dialog(correction?'Исправить результат':'Результат встречи',correction?'Проверьте счёт по протоколу':match.status==='queued'?'Результат из очереди · без назначения корта':'Сохранение результата освободит корт',body,
+  (match.status!=='playing'?'':'<button class="btn ghost danger" data-action="return-queue" data-id="'+match.id+'">Вернуть в очередь</button>')+
   '<button class="btn primary" data-action="save-score">'+icon('check')+'Сохранить результат</button>');
  updateScore();
  $('#score-0-0').focus();
@@ -564,7 +592,7 @@ function assignDialog(id){
 function editEntryDialog(id){
  const e=id?entry(id):{id:null,category:mode==='real'?activeRosterCategory().id:filter==='all'?state.categories[0].id:filter,players:[{name:'',rating:''},{name:'',rating:''}]},locked=state.started;
  const doubles=cat(e.category).doubles;
- const playerFields=side=>'<div class="field"><label for="player-'+side+'">Игрок '+(side+1)+' · фамилия и имя</label><input class="form-control" id="player-'+side+'" value="'+esc(C.playerFullName(e.players[side]))+'" maxlength="160" placeholder="Иванов Иван" required '+(locked?'disabled':'')+'></div><div class="field"><label for="rating-'+side+'">Индивидуальный рейтинг</label><input class="form-control" id="rating-'+side+'" type="number" min="0" max="99999" step="0.5" value="'+(e.players[side]?.rating??'')+'" '+(locked?'disabled':'')+'></div>';
+ const playerFields=side=>'<div class="field"><label for="player-'+side+'">'+(cat(e.category).code==='XD'?['Мужчина','Женщина'][side]:'Игрок '+(side+1))+' · фамилия и имя</label><input class="form-control" id="player-'+side+'" value="'+esc(C.playerFullName(e.players[side]))+'" maxlength="160" placeholder="Иванов Иван" required '+(locked?'disabled':'')+'></div><div class="field"><label for="rating-'+side+'">Индивидуальный рейтинг</label><input class="form-control" id="rating-'+side+'" type="number" min="0" max="99999" step="0.5" value="'+(e.players[side]?.rating??'')+'" '+(locked?'disabled':'')+'></div>';
  dialog(locked?'Данные участника':id?'Редактировать участника':'Добавить участника',locked?'Состав зафиксирован после запуска':'Рейтинг указывать необязательно','<form id="entry-form" data-id="'+(id||'')+'"><div class="form-grid"><div class="field full"><label for="entry-category">Разряд</label><select class="form-control" id="entry-category" '+(locked?'disabled':'')+'>'+state.categories.filter(c=>!id||c.code===cat(e.category).code).map(c=>'<option value="'+c.id+'" '+(e.category===c.id?'selected':'')+'>'+esc(c.name)+'</option>').join('')+'</select></div>'+playerFields(0)+'<div id="second-player" class="field full" style="'+(!doubles?'display:none':'')+'"><div class="form-grid">'+playerFields(1)+'</div></div></div><div id="entry-error" class="error" role="alert"></div></form>',locked?'<button class="btn" data-action="close">Закрыть</button>':cancel+'<button class="btn primary" data-action="save-entry">'+icon('check')+'Сохранить</button>');
 }
 function saveEntry(){
@@ -609,7 +637,7 @@ document.addEventListener('click',event=>{
    '<p><strong>'+esc(surnames(bye.entryId))+'</strong></p><p>В разряде нечётное число пар. В этом туре соперника нет. Начислено 1 очко; встреча и победа не засчитываются. Повторного пропуска у этой пары не будет.</p>',
    '<button class="btn" data-action="close">Закрыть</button>');break;
  }
- case 'score':if(mode==='real'&&state.closed){toast('Откройте день для исправления в настройках.');break;}if(mode==='simulation'){toast('Результаты симуляции вводятся автоматически.');break;}scoreDialog(id);break;
+ case 'score':if(mode==='real'&&state.closed){toast('Откройте день для исправления через меню «Управление».');break;}if(mode==='simulation'){toast('Результаты симуляции вводятся автоматически.');break;}scoreDialog(id);break;
  case 'match-details':hideProgressTooltip();matchDetails(id);break;
  case 'entry-stats':showEntryStats(id,target.dataset.group);break;
  case 'full-bracket':if(state.started&&T.isBracket(state,id))dialog('Полная сетка',esc(categoryLabel(cat(id))),bracketView(id,true),cancel);break;
@@ -621,11 +649,11 @@ document.addEventListener('click',event=>{
   if(!result.ok&&!result.needsLot){$('#score-error').textContent=result.error;return;}
   const oldCourt=m.court,correcting=m.status==='done';
   let corrected=null;
-  if(mutate(s=>{if(mode==='real')corrected=T.finish(s,scoreMatchId,scores);else C.finish(s,scoreMatchId,scores);},correcting?'Результат исправлен. Изменение записано в историю.':'Результат сохранён. Корт '+oldCourt+' свободен.')){$('#dialog').close();if(corrected?.redraw)offerRedraw(corrected.redraw);}break;
+  if(mutate(s=>{if(mode==='real')corrected=T.finish(s,scoreMatchId,scores);else C.finish(s,scoreMatchId,scores);},correcting?'Результат исправлен. Изменение записано в историю.':!oldCourt?'Результат сохранён.':'Результат сохранён. Корт '+oldCourt+' свободен.')){$('#dialog').close();if(corrected?.redraw)offerRedraw(corrected.redraw);}break;
  }
  case 'return-queue':dialog('Вернуть встречу в очередь?','Корт освободится без результата','<p>Соперники останутся прежними. Введённый, но не сохранённый счёт будет очищен.</p>',cancel+'<button class="btn primary" data-action="confirm-return" data-id="'+id+'">Вернуть в очередь</button>');break;
  case 'confirm-return':if(mutate(s=>C.returnToQueue(s,id),'Встреча возвращена в очередь, корт свободен.'))$('#dialog').close();break;
- case 'pin':mutate(s=>{const m=s.matches.find(m=>m.id===id);if(!C.matchAvailability(s,m).available)throw Error('Пока нельзя готовить эту встречу: игрок занят или его предыдущая встреча не завершена.');if(!m.pinned&&s.matches.filter(m=>m.status==='queued'&&m.pinned).length>=prepareMatchCount)throw Error('На табло уже отмечены 4 встречи (8 пар). Уберите одну отметку.');m.pinned=!m.pinned;},'Блок «Приготовиться» обновлён');break;
+ case 'pin':mutate(s=>{const m=s.matches.find(m=>m.id===id);if(!m.pinned&&!C.matchAvailability(s,m).available)throw Error('Пока нельзя готовить эту встречу: игрок занят или его предыдущая встреча не завершена.');if(!m.pinned&&s.matches.filter(m=>m.status==='queued'&&m.pinned).length>=prepareMatchCount)throw Error('На табло уже отмечены 4 встречи (8 пар). Уберите одну отметку.');m.pinned=!m.pinned;},'Блок «Приготовиться» обновлён');break;
  case 'assign':assignDialog(id);break;
  case 'assign-to-court':{
   const court=Number(target.dataset.court);
@@ -651,7 +679,7 @@ document.addEventListener('click',event=>{
  case 'history':dialog('История исправлений','Исходный и изменённый счёт',state.history.length?state.history.map(h=>{const m=state.matches.find(m=>m.id===h.matchId);return '<div class="history-entry">'+matchup(m)+'<small>'+time(h.at)+' · '+h.old.map(s=>s.join(':')).join(', ')+' → '+h.new.map(s=>s.join(':')).join(', ')+'</small></div>';}).join(''):'<p>Исправлений пока нет. Они появятся здесь после изменения сохранённого результата.</p>','<button class="btn" data-action="close">Закрыть</button>');break;
  case 'reset':dialog('Начать сценарий заново?','Только текущий демонстрационный сценарий','<p>Внесённые в этот сценарий результаты, участники и параметры будут заменены исходным демо-набором. Второй сценарий сохранится.</p>',cancel+'<button class="btn danger" data-action="confirm-reset">Сбросить демо-данные</button>');break;
  case 'confirm-reset':if(persist(C.seed(mode))){$('#dialog').close();view='dashboard';location.hash='dashboard';render();toast('Демонстрационный сценарий восстановлен.');}break;
- case 'about':dialog('SwissCourt '+appVersion,'Проведение турнира по бадминтону','<p>Круговая, швейцарская на 3–7 туров, олимпийка и группы с плей-офф. Очередь, корты, результаты и табло работают на вашем устройстве без интернета после подготовки автономного режима.</p><p>Резервная копия доступна в меню «Ещё» на вкладке «Турнир».</p><p><a href="?scenario=live">Демо на 7 кортов</a> · <a href="?scenario=simulation#board">Симуляция</a></p>','<button class="btn primary" data-action="close">Закрыть</button>');break;
+ case 'about':dialog('SwissCourt '+appVersion,'Проведение турнира по бадминтону','<p>Круговая, швейцарская на 3–7 туров, олимпийка и группы с плей-офф. Очередь, корты, результаты и табло работают на вашем устройстве без интернета после подготовки автономного режима.</p><p>Резервная копия доступна в меню «Управление».</p><p><a href="?scenario=live">Демо на 7 кортов</a> · <a href="?scenario=simulation#board">Симуляция</a></p>','<button class="btn primary" data-action="close">Закрыть</button>');break;
  }
 });
 document.addEventListener('input',event=>{
@@ -691,7 +719,11 @@ document.addEventListener('change',event=>{
   render();$('#court-dock-size')?.focus();
  }
  if(event.target.id==='scenario'||event.target.id==='settings-scenario')switchScenario(event.target.value);
- if(event.target.id==='entry-category')$('#second-player').style.display=cat(event.target.value).doubles?'':'none';
+ if(event.target.id==='entry-category'){
+  const c=cat(event.target.value);
+  $('#second-player').style.display=c.doubles?'':'none';
+  for(let i=0;i<2;i++)$('label[for="player-'+i+'"]').textContent=(c.code==='XD'?['Мужчина','Женщина'][i]:'Игрок '+(i+1))+' · фамилия и имя';
+ }
  if(event.target.classList.contains('rounds-select'))mutate(s=>{if(s.started)throw Error('Число туров зафиксировано.');s.categories.find(c=>c.id===event.target.dataset.category).rounds=Number(event.target.value);},'Количество туров сохранено');
 });
 document.addEventListener('submit',event=>{
@@ -714,6 +746,7 @@ setInterval(()=>{
   const parent=el.parentElement;
   ['called','normal','long','delayed'].forEach(status=>parent.classList.toggle('time-'+status,status===C.courtTiming(minutes)));
  });
+ const timer=$('#elapsed-day');if(timer)timer.textContent=durationText();
  const clock=document.querySelector('.board-clock');if(clock)clock.textContent=time(gameNow());
 },1000);
 setInterval(()=>{

@@ -174,14 +174,24 @@ function restMinutes(state,match,now=Date.now()){
 }
 function queue(state,now=Date.now()){
  const interval=restInterval(state.settings);
- return state.matches.filter(m=>m.status==='queued'&&matchAvailability(state,m).available).map(match=>{
+ const ordered=state.matches.filter(m=>m.status==='queued'&&matchAvailability(state,m).available).map(match=>{
   const rest=restMinutes(state,match,now);
   return {match,short:rest!==null&&rest<interval?1:0};
  }).sort((a,b)=>a.short-b.short||a.match.round-b.match.round).map(row=>row.match);
+ return roundRobinOrder(state,ordered);
+}
+function roundRobinOrder(state,ordered){
+ // Preserve inter-category priority while keeping each round robin in round order.
+ for(const category of state.categories.filter(c=>state.kind==='tournament'&&schemeOf(state,c.id)==='circle')){
+  const matches=ordered.filter(m=>m.category===category.id).sort((a,b)=>a.round-b.round);
+  let index=0;
+  ordered.forEach((m,i)=>{if(m.category===category.id)ordered[i]=matches[index++];});
+ }
+ return ordered;
 }
 function queueItems(state,now=Date.now()){
  const ready=queue(state,now);
- return [...ready,...state.matches.filter(m=>m.status==='queued'&&!matchAvailability(state,m).available).sort((a,b)=>a.round-b.round)];
+ return roundRobinOrder(state,[...ready,...state.matches.filter(m=>m.status==='queued'&&!matchAvailability(state,m).available).sort((a,b)=>a.round-b.round)]);
 }
 function nextForEntry(state,id,now=Date.now(),orderedMatches=queueItems(state,now)){
  const activity=entryActivity(state,id,now);
@@ -198,7 +208,7 @@ function assign(state,id,court,now=Date.now()){
  match.status='playing';match.court=court;match.startedAt=now;
 }
 function finish(state,id,raw,now=Date.now()){
- const match=state.matches.find(m=>m.id===id);if(!match||!['playing','done'].includes(match.status))throw Error('Для этой встречи нельзя сохранить результат.');
+ const match=state.matches.find(m=>m.id===id);if(!match||!['playing','done'].includes(match.status)&&!(state.kind==='tournament'&&match.status==='queued'))throw Error('Для этой встречи нельзя сохранить результат.');
  let result=matchResult(state,match,raw);
  if(result.needsLot)result=matchResult(state,match,raw,crypto.getRandomValues(new Uint8Array(1))[0]%2);
  if(!result.ok)throw Error(result.error);

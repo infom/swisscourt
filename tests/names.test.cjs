@@ -3,7 +3,7 @@ const assert=require('node:assert/strict');
 const C=require('../app/core.js'),T=require('../app/tournament.js'),D=require('../app/storage.js');
 const {boot}=require('./ui-harness.cjs');
 function day(){
- const s=T.newDay();s.categories=s.categories.filter(c=>c.id==='wd');
+ const s=require('./fixtures.cjs').legacyDay();s.categories=s.categories.filter(c=>c.id==='wd');
  s.entries=[{id:'one',category:'wd',players:[{name:'Мария Чернова',surname:'Чернова',givenName:'Мария',sourceId:'import:1',rating:1500},{name:'Анна Белова',rating:1400}]},
   {id:'two',category:'wd',players:[{name:'Юлия Чернова',rating:1300},{name:'Елена Морозова',rating:1200}]}];return s;
 }

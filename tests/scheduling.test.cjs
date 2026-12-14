@@ -4,7 +4,7 @@ const C=require('../app/core.js'),T=require('../app/tournament.js'),A=require('.
 const {boot}=require('./ui-harness.cjs');
 const win=[[21,15],[21,17]],loss=[[15,21],[17,21]],key=m=>[m.a,m.b].sort().join('|');
 function day(n=8){
- const state=T.newDay();state.categories=state.categories.filter(c=>c.id==='md');
+ const state=require('./fixtures.cjs').legacyDay();state.categories=state.categories.filter(c=>c.id==='md');
  for(let i=0;i<n;i++)state.entries.push({id:'e'+i,category:'md',players:[{name:'Имя Фамилия'+i+'а',rating:2000-i*50},{name:'Другой Фамилия'+i+'б',rating:1900-i*50}]});
  T.start(state);return state;
 }
@@ -40,7 +40,7 @@ test('Swiss early pairs are identical under every remaining winner and contain o
  }
 });
 test('an early Swiss pairing must also survive draws and is rechecked when the format starts allowing them',()=>{
- const s=T.newDay();s.categories=[{...s.categories[0],scheme:'swiss',planned:9,scoreFormat:'two15'}];
+ const s=require('./fixtures.cjs').legacyDay();s.categories=[{...s.categories[0],scheme:'swiss',planned:9,scoreFormat:'two15'}];
  for(let i=0;i<9;i++)s.entries.push({id:'p'+i,category:'md',players:[{name:'Имя Первая'+i,rating:2000-i*100},{name:'Имя Вторая'+i,rating:1950-i*100}]});
  T.start(s);
  for(const m of s.matches.slice(0,-2))finish(s,m,[[10,15],[10,15]]);
@@ -105,13 +105,13 @@ test('background calculation rejects stale results and stores the new queue with
  workers[1].respond();await flush();assert.equal(ui.run('state.matches.filter(m=>m.round===2).length'),4);
  assert.equal(ui.node('#dialog').open,true);
  assert.equal(D.decode(ui.storage.get(D.key)).matches.filter(m=>m.round===2).length,4);
- const board=boot({realState:D.decode(ui.storage.get(D.key)),hash:'#board'});assert.match(board.html(),/board-next-match/);
+ const board=boot({realState:D.decode(ui.storage.get(D.key)),hash:'#board'});assert.doesNotMatch(board.html(),/board-next/);
 });
 test('restoring an old v1 day automatically exposes stable games to organizer and scoreboard',async()=>{
  const s=nearlyDone(),ui=boot({realState:s});await flush();await flush();
  assert.ok(ui.run('state.matches.some(m=>m.round===2&&m.early)'));
  const saved=D.decode(ui.storage.get(D.key)),board=boot({realState:saved,hash:'#board'});
- assert.match(board.html(),/board-next-match/);assert.equal(board.run('state.matches.length'),saved.matches.length);
+ assert.doesNotMatch(board.html(),/board-next/);assert.equal(board.run('state.matches.length'),saved.matches.length);
 });
 test('complete tournaments tolerate interleaved rounds, preserve all results and never duplicate byes',()=>{
  for(const n of [7,8,9,12,18]){

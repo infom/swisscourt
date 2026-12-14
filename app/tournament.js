@@ -33,12 +33,14 @@ function rentalDuration(settings){
 function newDay(now=new Date()){
  const local=new Date(now.getTime()-now.getTimezoneOffset()*60000).toISOString().slice(0,10);
  return {version:1,kind:'tournament',id:id(),revision:0,started:false,closed:false,
-  settings:{title:'Клубный турнир',venue:'Юг-Арена',date:local,rentalMinutes:180,courts:7,restMinutes:C.restInterval(),level:'Любительский',prepareCount:4},
-  categories:structuredClone(divisions.filter(c=>['md','wd'].includes(c.id))),entries:[],matches:[],byes:[],history:[]};
+  settings:{title:'Клубный турнир',venue:'Юг-Арена',date:local,rentalMinutes:180,courts:7,restMinutes:2,level:'Любительский',prepareCount:4},
+  categories:[{...divisions.find(c=>c.id==='xd'),name:'XD',planned:8,scheme:'',scoreFormat:''}],entries:[],matches:[],byes:[],history:[]};
 }
 function validate(state,{ready=false}={}){
  if(!state||state.version!==1||state.kind!=='tournament'||!safeId(state.id)||!Number.isInteger(state.revision)||state.revision<0)fail('Неверный формат игрового дня.');
  if(typeof state.started!=='boolean'||typeof state.closed!=='boolean'||state.startedAt!==undefined&&(!state.started||!Number.isFinite(state.startedAt)||state.startedAt<0))fail('Неверное состояние турнира.');
+ if(state.closedAt!=null&&(!state.closed||!Number.isFinite(state.closedAt)||state.closedAt<0)||
+    state.sentAt!=null&&(!state.closed||!Number.isFinite(state.sentAt)||state.sentAt<0))fail('Неверные отметки времени турнира.');
  const s=state.settings;
  if(!s||!Number.isInteger(s.courts)||s.courts<1||s.courts>32||!/^\d{4}-\d{2}-\d{2}$/.test(s.date))fail('Проверьте дату и количество кортов.');
  if(!Number.isFinite(Date.parse(s.date+'T12:00:00Z'))||new Date(s.date+'T12:00:00Z').toISOString().slice(0,10)!==s.date)fail('Неверная дата турнира.');
@@ -50,7 +52,10 @@ function validate(state,{ready=false}={}){
  for(const cat of state.categories){
   const known=divisions.find(c=>c.id===(cat.division||cat.id));
   if(!known||!safeId(cat.id)||cat.code!==known.code||cat.doubles!==known.doubles||![3,4,5,6,7].includes(cat.rounds)||typeof cat.name!=='string'||cat.name.length>100)fail('Проверьте параметры категорий.');
-  if(cat.scheme){
+  if(cat.scheme===''||cat.scoreFormat===''){
+   if(ready||state.started)fail(cat.code+': выберите схему и формат счёта.');
+   if(cat.scheme&&!Object.hasOwn(B.schemes,cat.scheme)||cat.scoreFormat&&!Object.hasOwn(C.scoreFormats,cat.scoreFormat))fail('Проверьте схему и формат счёта.');
+  }else if(cat.scheme){
    if(!state.started||cat.scheme!=='swiss')B.validPlan(cat,cat.planned);
    else if(!Number.isInteger(cat.planned)||cat.planned<2||cat.planned>32)fail('Нужно от 2 до 32 участников по плану.');
   }
@@ -74,7 +79,7 @@ function validate(state,{ready=false}={}){
  for(const cat of state.categories){
   const n=state.entries.filter(e=>e.category===cat.id).length;
   if(n>32)fail(cat.name+': максимум 32 участника.');
-  if(!cat.scheme&&cat.scoreFormat!==undefined)B.validateScoreFormat(schemeOf(state,cat.id),cat.scoreFormat);
+  if(cat.scheme==null&&cat.scoreFormat)B.validateScoreFormat(schemeOf(state,cat.id),cat.scoreFormat);
   if((ready||state.started)&&n<2)fail(cat.code+': нужно не меньше двух участников / пар.');
   if(cat.scheme&&(ready||state.started))B.validPlan(cat,n);
  }
@@ -120,7 +125,7 @@ function validate(state,{ready=false}={}){
    const current=matches.filter(m=>m.round===r),isPartial=partial?.round===r;
    if(isPartial?(current.length>Math.floor(n/2)||current.some(m=>m.early!==true)):current.length!==Math.floor(n/2))fail('В туре отсутствуют встречи.');
    if(state.byes.filter(b=>b.category===cat.id&&b.round===r).length!==(swiss&&!isPartial?n%2:0))fail('Неверные пропуски тура.');
-   if(swiss)for(const m of current.filter(m=>m.status!=='queued'))if(matches.some(previous=>previous.round<r&&previous.status!=='done'&&[previous.a,previous.b].some(eid=>[m.a,m.b].includes(eid))))fail('Пара ещё не завершила свою предыдущую встречу.');
+   if(swiss)for(const m of current.filter(m=>m.status==='playing'||m.status==='done'&&m.startedAt!=null))if(matches.some(previous=>previous.round<r&&previous.status!=='done'&&[previous.a,previous.b].some(eid=>[m.a,m.b].includes(eid))))fail('Пара ещё не завершила свою предыдущую встречу.');
   }
  }
  if(state.closed&&(!state.started||!state.categories.every(c=>roundStatus(state,c.id).complete)))fail('День ещё не завершён.');
@@ -229,6 +234,7 @@ function setSeedMode(state,category,mode){
 function prepareDraw(state,category){
  if(state.started)fail('Турнир уже начался.');
  const c=state.categories.find(cat=>cat.id===category),ranked=seeded(state,category).map(e=>e.id);
+ if(c.scheme===''||c.scoreFormat==='')fail('Сначала выберите схему и формат счёта.');
  if(ranked.length<2)fail('Добавьте не меньше двух участников.');
  if(c.scheme)B.validPlan(c,ranked.length);
  const labels=seedLabels(state,category),previous=preparedOrder(state,category);
@@ -289,7 +295,7 @@ function validateBracket(state,category,matches){
  for(const match of matches){
   const node=expected.get(match.id);
   if(!node||['a','b','round','group','bracket','stage','forPlace'].some(key=>node[key]!==match[key]))fail('Соперники в уже начавшейся сетке изменились.');
-  if(match.group===undefined&&match.status!=='queued'&&matches.some(m=>m.round<match.round&&m.status!=='done'&&[m.a,m.b].some(id=>id===match.a||id===match.b)))fail('Пара ещё не завершила свою предыдущую встречу.');
+  if(match.group===undefined&&(match.status==='playing'||match.status==='done'&&match.startedAt!=null)&&matches.some(m=>m.round<match.round&&m.status!=='done'&&[m.a,m.b].some(id=>id===match.a||id===match.b)))fail('Пара ещё не завершила свою предыдущую встречу.');
  }
 }
 function refreshBracket(state,category){
@@ -442,6 +448,15 @@ function start(state,now=Date.now()){
  }
  state.started=true;state.startedAt=now;return validate(state);
 }
+function cancelStart(state){
+ if(!state.started||state.closed||state.matches.some(m=>m.status==='done'))fail('Отмена запуска возможна только до первого результата.');
+ const draws=state.categories.map(({id})=>[id,drawOrder(state,id).slice()]);
+ state.started=false;delete state.startedAt;
+ state.matches=[];state.byes=[];state.partialRounds=[];
+ delete state.drawOrders;delete state.groupLots;
+ state.preparedDraws=Object.fromEntries(draws.map(([id,order])=>[id,{order,fingerprint:drawFingerprint(state,id)}]));
+ return validate(state);
+}
 function redraw(state,category){
  if((state.partialRounds||[]).some(p=>p.category===category))fail('Досрочный тур пересчитывается автоматически после результата.');
  const round=Math.max(...state.matches.filter(m=>m.category===category).map(m=>m.round));
@@ -509,6 +524,6 @@ function standings(state,category){
  }
  return rows.sort((a,b)=>(a.place??Infinity)-(b.place??Infinity));
 }
-const api={divisions,seedModes,newDay,parseRentalDuration,rentalDuration,validate,schemeOf,isBracket,bracketContext,groupStandings,totalMatches,seeded,seedLabels,preparedOrder,prepareDraw,setSeedMode,clearDraw,swapDraw,pruneDraws,drawOrder,roundCount,startedSwissRounds,roundStatus,updateLiveCategory,draw,publish,start,redraw,finish,standings};
+const api={divisions,seedModes,newDay,parseRentalDuration,rentalDuration,validate,schemeOf,isBracket,bracketContext,groupStandings,totalMatches,seeded,seedLabels,preparedOrder,prepareDraw,setSeedMode,clearDraw,swapDraw,pruneDraws,drawOrder,roundCount,startedSwissRounds,roundStatus,updateLiveCategory,draw,publish,start,cancelStart,redraw,finish,standings};
 root.SwissCourtTournament=api;if(typeof module!=='undefined')module.exports=api;
 })(globalThis);
